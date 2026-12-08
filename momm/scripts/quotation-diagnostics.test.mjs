@@ -185,6 +185,23 @@ const diffArtifact = [
   '',
 ].join('\n');
 const scoped = (quote) => [{ quote, assessment: 'ASSESSMENT_MARKER the change.' }];
+await check('scope refusals identify the entry and each failing field without exposing reply text', () => {
+  const control = 'return first + second;';
+  const badQuote = 'PRIVATE_WRONG_QUOTE';
+  for (const [quote, assessment, quoteFailed, assessmentFailed] of [
+    [badQuote, 'Checked arithmetic.', true, false],
+    [control, ' ', false, true],
+    [badQuote, ' ', true, true],
+    ['', '', true, true],
+    [control, 'x'.repeat(1001), false, true],
+  ]) {
+    const reason = contract.scopeProblem([...scoped(control), { quote, assessment }], control);
+    assert.match(reason, /reviewed_scope\[1\]/);
+    assert.equal(reason.includes('quote'), quoteFailed);
+    assert.equal(reason.includes('assessment'), assessmentFailed);
+    assert.ok(!reason.includes(badQuote));
+  }
+});
 await check('a markerless quote of the new side of one hunk counts', () => {
   const quote = 'export function mean(a) {\n  if (!a.length) return null;\n  return a.reduce((s, x) => s + x, 0) / a.length;';
   assert.equal(diffArtifact.includes(quote), false, 'the fixture quote must not match the raw diff');
