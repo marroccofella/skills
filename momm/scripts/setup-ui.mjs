@@ -15,6 +15,7 @@ import { readGuidanceFile, validateGuidance, resolveGuidance, trustProject, isTr
 import { createUpdateClock, applyUpdates, writeSettings, timerCommand, installTimer, removeTimer, localSkillVersion } from "./update-clock.mjs";
 import { runProbes, recordProbe, windowsLauncher, runModalityProbes, generativeCells, routeDisclosure, latestModalityProbes } from "./probes.mjs";
 import { rollupUsage } from "./usage.mjs";
+import { recoveryAdvice } from "./run-notices.mjs";
 import { evidenceDir } from "./evidence-location.mjs";
 import {ReviewerRegistry} from './reviewer-registry.mjs';
 import {sampleTargetId,listBumblers,probeBumblerModels,removeBumbler,saveBumbler} from './bumbler-route.mjs';
@@ -530,7 +531,11 @@ function safeDetail(value) {
 }
 
 // Both job kinds enter the bounded map through admitJob (Modalities section below).
-function sampleCheckDetail(status, stderr = '', reviewer) {
+function sampleCheckDetail(status, stderr = '', reviewer, preflight) {
+  if ((reviewer?.bumbler || reviewer?.detail === "Windows code integrity blocked the launcher") && status !== 'success') {
+    const advice = recoveryAdvice(reviewer, preflight);
+    if (advice) return [advice.preflight, `Failed step: ${advice.step}.`, advice.action].filter(Boolean).join(' ');
+  }
   if (reviewer?.agent === 'antigravity' && status === 'authentication_required') return 'Antigravity could not use a signed-in session. Choose Sign in with Antigravity. If Google shows a code, paste it into the terminal that opened the page and press Enter. Verify when the Antigravity prompt returns.';
   if (reviewer?.agent === 'copilot' && status === 'invalid_output' && reviewer.detail?.startsWith('Copilot machine output refused: unrecognized event type')) return 'Copilot responded, but MOMM could not read this CLI event format. Check for a MOMM compatibility update. Signing in again will not fix this error.';
   if (/cannot verify private evidence-folder permissions/i.test(stderr)) return 'MOMM could not verify private evidence-folder permissions. Run the evidence status check from the project terminal.';
@@ -548,18 +553,19 @@ function sampleCheckDetail(status, stderr = '', reviewer) {
   };
   return messages[status] || 'The check did not produce a valid review. Check the private ledger and reviewer availability.';
 }
-function startConnectivityJob(provider, governor, targetId = 'builtin') {
+function startConnectivityJob(provider, governor, targetId = 'builtin', savedTimeoutSeconds = null) {
   const id = crypto.randomUUID();
-  const job = { id, provider, status: "running", started_at: new Date().toISOString() };
+  const timeoutMs = Math.max(CONNECTIVITY_TIMEOUT_MS, (savedTimeoutSeconds ?? 0) * 1000 + 60_000);
+  const job = { id, provider, status: "running", started_at: new Date().toISOString(), timeout_ms: timeoutMs };
   if (!admitJob(job)) return null;
   // The dispatcher supplies fixed sample text and excludes custom guidance.
   runNode(dispatcherScript, [
     "--governor", governor,
     "--reviewers", provider,
     "--min-success", "1",
-    "--timeout", "120",
+    ...(savedTimeoutSeconds === null ? ["--timeout", "120"] : []),
     "--label", "setup-center connectivity validation", "--setup-sample", targetId, "--stream",
-  ], { timeoutMs: CONNECTIVITY_TIMEOUT_MS, onEvent(event) {
+  ], { timeoutMs, onEvent(event) {
     if (event.reviewer !== provider) return;
     if (event.event === 'reviewer.started') job.phase = 'waiting';
     if (event.event === 'reviewer.progress') {
@@ -578,7 +584,7 @@ function startConnectivityJob(provider, governor, targetId = 'builtin') {
       route_status: routeStatus,
       verdict: reviewer?.verdict || null,
       duration_ms: reviewer?.duration_ms || null,
-      detail: sampleCheckDetail(routeStatus, result.stderr, reviewer),
+      detail: sampleCheckDetail(routeStatus, result.stderr, reviewer, report?.preflight?.find(p => p.agent === provider)),
       run_id: report?.run_id || null,
       ledger_url: report?.evidence?.ledger_url || null,
     };
@@ -1869,14 +1875,16 @@ function createServer() {
             return sendJson(response, 400, { error: "Unsupported reviewer/governor pairing" });
           }
           let targetId = 'builtin';
+          let savedTimeoutSeconds = null;
           if (!Object.hasOwn(providers, provider)) {
             if (typeof body.base_url !== 'string' || typeof body.model !== 'string') return sendJson(response, 400, {error:'Choose a saved Bumbler.'});
             const saved = listBumblers().find(row => row.name === provider);
             if (!saved || saved.base_url !== body.base_url || saved.model !== body.model) return sendJson(response, 409, {error:'The saved destination changed. Refresh the list before sending a sample.'});
             targetId = sampleTargetId(saved);
+            savedTimeoutSeconds = saved.timeout_seconds;
           }
           if ([...jobs.values()].some(job => job.provider === provider && job.status === 'running')) return sendJson(response, 409, {error:'A check for this reviewer is already running.'});
-          const job = startConnectivityJob(provider, governor, targetId);
+          const job = startConnectivityJob(provider, governor, targetId, savedTimeoutSeconds);
           return job ? sendJson(response, 202, job) : sendJson(response, 429, jobsFull());
         }
         if (requestUrl.pathname === "/api/shutdown") {
@@ -2618,6 +2626,11 @@ async function selfTest() {
     })(),
     // Grok: 2x the 120 s base, a 5 s settle and a 15 s ledger rebuild.
     connectivity_budget_covers_slowest_route: CONNECTIVITY_TIMEOUT_MS >= 240_000 + 5_000 + 15_000,
+    sample_retains_model_list_success_and_action: (() => {
+      const detail = sampleCheckDetail("error", "", { bumbler:true, status:"error",
+        detail:"Bumbler unsupported request setting: response_format" }, {readiness_status:"model_advertised"});
+      return detail.includes("Expected model advertised.") && detail.includes("request settings") && detail.includes("response_format");
+    })(),
     every_provider_declares_modalities: Object.values(providers).every((p) => Array.isArray(p.modalities) && p.modalities.includes("text")),
     modalities_match_dispatcher: dispatcherModalities !== null && Object.keys(providers).every((agent) => JSON.stringify([...providers[agent].modalities].sort()) === JSON.stringify([...(dispatcherModalities[agent] ?? [])].sort())),
     // 1.16 E7: the Modalities panel markup, its script and styles are present.

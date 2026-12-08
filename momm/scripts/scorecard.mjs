@@ -18,6 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { decisionHistory } from "./decision-history.mjs";
 import { fileURLToPath } from "node:url";
 import { preparePrivateEvidence } from './evidence-permissions.mjs';
 import { evidenceDir, evidenceReference } from './evidence-location.mjs';
@@ -65,7 +66,8 @@ function readEvidence(project) {
   const reports = new Map(); let unreadableReports = 0;
   let names = []; try { names = fs.readdirSync(path.join(er, "reports")).filter((n) => /^rev_[A-Za-z0-9_]+\.json$/.test(n)).slice(0, 20000); } catch { /* no reports yet */ }
   for (const name of names) { try { const r = JSON.parse(fs.readFileSync(path.join(er, "reports", name), "utf8")); if (r?.run_id) reports.set(r.run_id, r); else unreadableReports++; } catch { unreadableReports++; } }
-  return { er, present: log.present || decisions.present || names.length > 0, reports, decisions: decisions.rows, integrity: { unreadable_log_lines: log.unreadable, unreadable_disposition_lines: decisions.unreadable, unreadable_reports: unreadableReports } };
+  const history = decisionHistory(decisions.rows);
+  return { er, present: log.present || decisions.present || names.length > 0, reports, decisions: history.current, integrity: { unreadable_log_lines: log.unreadable, unreadable_disposition_lines: decisions.unreadable + history.invalid.size, unreadable_reports: unreadableReports } };
 }
 
 // A decision row's check reference, read only if it is a bounded regular file whose bytes match the

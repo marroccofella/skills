@@ -1,5 +1,38 @@
 # MOMM Roadmap — alignment record
 
+1.18.2 candidate, qualification pending. The governor can record a decision by
+stable item ID. The ledger separates outstanding findings from damaged decision
+rows and previews historical repairs. The governor summary leads with local
+checks, external coverage, and pending findings. The ledger flags acceptance
+alongside a failed check on the same reviewed bytes. Route diagnostics retain
+the model-list outcome and give a recovery action for the first observed
+failure. A setup sample uses the saved Bumbler model, generation settings and
+review deadline with synthetic input and no personal guidance.
+
+Before release, keep all attempts from three full-panel runs: a seeded defect,
+a clean control and a representative diff. Both Bumblers must independently
+ground the defect, avoid false critical findings on the control and quote the
+representative change. Use the per-run `--guidance reviewer=...` form for the
+quote instruction exercised on the controls. Record each run separately.
+
+The per-run instruction used on the faulty and clean controls was:
+
+> For reviewed_scope, choose one short complete line you actually reviewed. Copy that line character for character from the artifact into the quote field. In the separate assessment field, explain in one sentence what you checked on that line. Before submitting, verify the quote occurs in the artifact.
+
+The saved-guidance trial produced malformed JSON. The cause is still open.
+
+The December audit covered 11 folders and 129 runs. Of 91 runs with findings,
+50 had no countable decision, accounting for 684 of 990 findings. The audit
+found 40 unreadable decision rows, 19 completion receipts and 28 runs in
+which zero external reviewers finished. The earlier full panel completed 5/6.
+The quote diagnostic identifies the entry and whether its quote, assessment
+or both failed. It does not print either text. A timeout alone leaves its
+cause unknown. Per-request hardware speed remains a follow-up.
+
+The [1.19 ideas register](references/ideas-register.md#119-candidates-lessons-from-local-model-lab-work)
+proposes measuring additional verified defects against a governor working
+alone under the same time and cost limits.
+
 Follow-up candidate on the published 1.18.1 source. First-run setup identifies the
 machine and project, explains launcher discovery, and leads with one reviewer.
 Saved Bumblers have a read-only model-list check and an explicit sample review bound to the displayed model and address. Setup samples exclude personal and project guidance. Local review cards

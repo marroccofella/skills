@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import { decisionHistory } from "./decision-history.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PEER_CONTRACT, reviewProblem } from "./review-contract.mjs";
@@ -212,7 +213,7 @@ try {
   await test("outstanding suggestions by reviewer add every cover's suggestions under one label", () => {
     const code = source.slice(source.indexOf("function buildOutstanding("), source.indexOf("function buildInsights("));
     const evidenceLocation = ({ cwd }) => ({ dir: path.join(cwd, ".ensemble_reviews"), home: null });
-    const build = vm.runInNewContext(`${code};buildOutstanding`, { fs, path, process, evidenceLocation });
+    const build = vm.runInNewContext(`${code};buildOutstanding`, { fs, path, process, evidenceLocation, decisionHistory });
     const piece = (n) => ({ agent: "claude (cover for codex)", status: "success", review: { improvements: Array.from({ length: n }, (_, i) => `s${i}`) } });
     const out = build([], [{ agent: "claude", status: "success", review: { improvements: ["native"] } }, piece(2), piece(3)], "rev_synthetic", os.tmpdir(), 1, null, { met: true });
     assert.equal(out.untriaged_suggestions, 6);

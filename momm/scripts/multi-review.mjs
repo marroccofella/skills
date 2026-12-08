@@ -13,6 +13,7 @@ import { update, dailyCheck, updateCheckDisabled, provenance, parse as parseUpda
 import { CLAIM_TYPES, PEER_CONTRACT, reviewProblem, quotationDiagnostics } from "./review-contract.mjs";
 import {REVIEW_JSON_SCHEMA} from './review-contract-schema.mjs';
 import { captureSourceSnapshot, RANGE_DIFF_FLAGS } from "./governor.mjs";
+import { decisionHash, decisionHistory } from "./decision-history.mjs";
 import { inventory as installationsInventory } from "./installations.mjs";
 import { createProcessScope, executableOutside, pathEntryOutside, windowsReviewerInstallDirs } from "./process-scope.mjs";
 import { parseUsage, inputEstimate, rollupUsage } from "./usage.mjs";
@@ -29,7 +30,7 @@ import { createUpdateClock, maybeUpdateNotice } from "./update-clock.mjs";
 import { preparePrivateEvidence, requirePrivateEvidence, createEvidenceWorkspace, requirePrivateScratch, inspectEvidencePermissions, protectEvidence, evidenceRemediation } from "./evidence-permissions.mjs";
 import { evidenceLocation, evidenceDir, recordEvidenceProject, takeEvidenceHomeOption, evidenceRefusal, EVIDENCE_FOLDER } from "./evidence-location.mjs";
 import { knownIncompatibility, settleCompatibility, rememberedNotice } from "./compatibility.mjs";
-import { repeatedStatusNotices, diffInputNotice } from "./run-notices.mjs";
+import { repeatedStatusNotices, diffInputNotice, coverageSummary, recoveryAdvice } from "./run-notices.mjs";
 import {applyReviewerSettings,assertReviewerSelection} from './reviewer-selection.mjs';
 import {runNativeBumbleStage} from './bumble-native.mjs';
 
@@ -624,10 +625,10 @@ function computeTrackRecord(jsonlText) {
   const record = Object.create(null);
   const unattributed = { applied: 0, rejected: 0, deferred: 0, other: 0 };
   const bucketOf = (d) => (d.startsWith("applied") ? "applied" : d === "rejected" ? "rejected" : d === "deferred" ? "deferred" : "other");
-  for (const line of String(jsonlText || "").split("\n")) {
-    if (!line.trim()) continue;
-    let entry;
-    try { entry = JSON.parse(line); } catch { continue; }
+  const rows = String(jsonlText || "").split("\n").flatMap(line => {
+    try { const row = JSON.parse(line); return row && typeof row === "object" ? [row] : []; } catch { return []; }
+  });
+  for (const entry of decisionHistory(rows).current) {
     if (typeof entry.disposition !== "string") continue;
     const agent = String(entry.reviewer || "").toLowerCase();
     const bucket = bucketOf(entry.disposition);
@@ -1507,6 +1508,9 @@ function scratchAccessRoutes(results) {
 }
 
 function classifyFailure(result, agent = null, sent = "") {
+  if (Number.isInteger(result.code) && (result.code >>> 0) === 0xc0e90002 && process.platform === "win32") {
+    return { status: "error", detail: "Windows code integrity blocked the launcher" };
+  }
   if (result.error?.code === "MOMM_UNSUPPORTED_LAUNCHER") return { status: "unsupported", detail: result.error.message };
   // 1.17 A1: a CLI found only inside the reviewed project says so rather than a bare "not found".
   if (result.error?.code === "ENOENT") return { status: "missing", detail: result.error.momm_not_installed ? String(result.error.message).slice(0, 300) : "command not found" };
@@ -2216,10 +2220,12 @@ function buildOutstanding(findings, results, runId, cwd, minSuccess = 1, complet
     const location = evidenceLocation({ cwd, env: process.env });
     evidenceHome = location.home !== null;
     const text = fs.readFileSync(path.join(location.dir, "dispositions.jsonl"), "utf8");
+    const matching = [];
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;
-      try { if (JSON.parse(line).run_id === runId) logged += 1; } catch {}
+      try { const row = JSON.parse(line); if (row?.run_id === runId && typeof row.disposition === "string") matching.push(row); } catch {}
     }
+    logged = matching.length ? decisionHistory(matching).current.length : 0;
   } catch {}
   const material = findings.filter((f) => f.severity === "CRITICAL" || f.severity === "WARNING").length;
   const actions = [];
@@ -2235,7 +2241,7 @@ function buildOutstanding(findings, results, runId, cwd, minSuccess = 1, complet
   if (!quorumMet) actions.push(`Review quorum not met for the full reviewed scope (minimum ${required} per piece). Do not declare the review finished; inspect the quorum block and resolve the missing coverage.`);
   if (material) actions.push(`Reproduce each of the ${material} CRITICAL/WARNING finding(s) with a failing test before authoring any fix.`);
   if (total) actions.push(`Triage all ${total} suggested_improvements — apply-and-verify or reject with a reason. None may be silently dropped.`);
-  if (total || material) actions.push(`Append one JSONL line per ruling to ${evidenceHome ? "dispositions.jsonl in this project's evidence folder under MOMM_EVIDENCE_HOME (multi-review.mjs evidence --status prints its path)" : ".ensemble_reviews/dispositions.jsonl"} with run_id ${runId}, then present the disposition table.`);
+  if (total || findings.length) actions.push(`Record each ruling with ${completionCheck} --decide <item_id> --disposition <value> --reason <text> and the required check paths. The command writes to ${evidenceHome ? "dispositions.jsonl in this project's evidence folder under MOMM_EVIDENCE_HOME (multi-review.mjs evidence --status prints its path)" : ".ensemble_reviews/dispositions.jsonl"}. Present the disposition table.`);
   actions.push(`Validate final source/tests and each decision with ${completionCheck}; use --record only after its evidence checks pass. Read references/governor-completion.md for the record schema.`);
   return {
     untriaged_suggestions: total,
@@ -2597,7 +2603,8 @@ function createUi(enabled, outStream = process.stderr) {
       const findingsText = findingsCount === 0 ? color(ANSI.dim, "0 findings") : color(criticals ? ANSI.red : ANSI.yellow, `${findingsCount} finding${findingsCount === 1 ? "" : "s"}${criticals ? ` (${criticals} critical)` : ""}`);
       this.stop();
       paint();
-      out(`\n  ${color(ANSI.bold, "✔")} ${verdictText} · ${findingsText} · ${color(ANSI.dim, report.run_id)}\n`);
+      if (report.coverage_summary) out(`\n  ${report.coverage_summary.headline}\n`);
+      out(`\n  ${verdictText} · ${findingsText} · ${color(ANSI.dim, report.run_id)}\n`);
       // The scannable part: material findings with their anchors and the
       // reviewer's own reproduction idea — what a human reads first.
       // Reviewer strings reach a TTY here: strip control characters so a
@@ -2967,6 +2974,13 @@ async function selfTest(pretty) {
       ].join("\n"));
       return record.codex.applied === 2 && record.codex.rejected === 1 && record.codex.precision === 0.67
         && record.copilot.precision === 0 && !("" in record) && Object.keys(record).length === 2;
+    })(),
+    track_record_counts_resolved_deferral_once: (() => {
+      const previous = { run_id: "rev_test", governor: "codex", reviewer: "grok", suggestion: "Fixture", reason: "Pending",
+        item_id: "a".repeat(64), report_sha256: "b".repeat(64), input_sha256: "c".repeat(64), disposition: "deferred" };
+      const final = { ...previous, disposition: "applied", supersedes_sha256: decisionHash(previous) };
+      const record = computeTrackRecord([previous, final].map(row => JSON.stringify(row)).join("\n"));
+      return record.grok.applied === 1 && record.grok.deferred === 0;
     })(),
     track_record_counts_every_state: (() => {
       const record = computeTrackRecord([
@@ -3349,8 +3363,12 @@ async function selfTest(pretty) {
         && out.required_next_actions.length >= 3;
     })(),
     clean_review_still_requires_final_verification: (() => {
-      const out = buildOutstanding([{ severity: "NITPICK", sources: ["codex"] }], [{ agent: "codex", status: "success", review: { improvements: [] } }], "run-y", os.tmpdir());
+      const out = buildOutstanding([], [{ agent: "codex", status: "success", review: { improvements: [] } }], "run-y", os.tmpdir());
       return out.complete === false && out.review_phase_complete === true && out.untriaged_suggestions === 0 && out.required_next_actions.length === 1;
+    })(),
+    nitpick_without_suggestions_needs_a_recorded_decision: (() => {
+      const out = buildOutstanding([{ severity: "NITPICK", sources: ["codex"] }], [{ agent: "codex", status: "success" }], "rev_nit", os.tmpdir());
+      return out.required_next_actions.some(action => action.includes("--decide <item_id>")) && !out.complete;
     })(),
     outstanding_cannot_complete_without_review_quorum: (() => {
       const one = [{ agent: "grok", status: "success", review: { improvements: [] } }];
@@ -3987,6 +4005,11 @@ async function main() {
   // provider-sandbox scratch allowance. `permissions` still describes the
   // durable evidence folder, which never receives any allowance.
   const scratchRoutes = scratchAccessRoutes(results);
+  report.coverage_summary = coverageSummary(report.reviewers, report.governor, null, findings.length);
+  for (const row of report.reviewers) {
+    const advice = recoveryAdvice(row, preflightEntries.find(entry => entry.agent === row.agent));
+    if (advice) row.recovery = advice;
+  }
   const evidence = { persisted: false, log_indexed: false, report_path: null, report_sha256: null, report_sha256_covers: REPORT_DIGEST_COVERS, guidance_sidecar: guidanceSidecar, permissions: evidenceProtection, ...(scratchRoutes.length ? { scratch_access_routes: scratchRoutes } : {}) };
   if (evidenceAt.home) Object.assign(evidence, { location: "evidence_home", directory: evidenceAt.dir });
   const reportPath = path.join(evidenceAt.dir, "reports", `${runId}.json`);
@@ -4067,6 +4090,7 @@ async function main() {
   }
   emitEvent(options.stream, {
     event: "final",
+    coverage_summary: report.coverage_summary,
     run_id: runId,
     findings: findings.length,
     corroborated: report.consensus.corroborated.length,
@@ -4092,6 +4116,7 @@ async function main() {
   // chat — but a governor that forgets can no longer hide it from the user.
   if (evidence.ledger_url) emitEvent(options.stream, { event: "ledger", url: evidence.ledger_url });
   ui.finish(report, evidence.ledger_url);
+  if (!options.stream && !ui.rendered) process.stderr.write(report.coverage_summary.headline + "\n");
   if (evidence.error && !options.stream) {
     process.stderr.write(`WARNING: evidence persistence failed (${evidence.failed_stage}) — ${evidence.error}\n`);
   }

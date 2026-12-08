@@ -17,6 +17,56 @@ import { resolveGit } from "./governor.mjs";
 if (process.platform === "win32" && !process.env.NoDefaultCurrentDirectoryInExePath) process.env.NoDefaultCurrentDirectoryInExePath = "1";
 
 export const REPEATED_STATUS_RUNS = 3;
+
+// Describe completed external assignments. A split reviewer that missed a piece
+// can contribute findings but did not finish its assignment.
+export function coverageSummary(reviewers, governor, localCheck, awaiting) {
+  const external = reviewers.filter(row => row.agent !== governor && row.status !== "self_excluded");
+  const completed = external.filter(row => row.status === "success" && !row.partial);
+  const accepted = completed.filter(row => row.verdict === "ACCEPT").length;
+  const local = Number.isInteger(localCheck?.total) ? `${localCheck.passed}/${localCheck.total} passed`
+    : { passed: "1/1 passed", failed: "0/1 passed", unverified: "unverified" }[localCheck?.status] ?? "not run";
+  const findings = Number.isInteger(awaiting) ? awaiting : "unknown";
+  const headline = `Local checks: ${local} · External reviews: ${completed.length}/${external.length} completed · Findings awaiting decision: ${findings}`;
+  const disagreement = accepted && localCheck?.status === "failed" && localCheck.same_reviewed_source === true
+    ? `${accepted} external reviewer(s) accepted the reviewed source, but its recorded local check failed.` : null;
+  return { headline, disagreement };
+}
+
+// Only closed-vocabulary labels reach setup or the ledger. Diagnostics never
+// interpolate a provider message, configuration value, address or review.
+export function recoveryAdvice(row, preflight) {
+  if (!row || row.status === "self_excluded" || (row.status === "success" && !row.partial)) return null;
+  const probe = preflight?.readiness_status;
+  let step, action;
+  if (["endpoint_timeout", "endpoint_unreachable"].includes(probe)) {
+    step = "model list";
+    action = probe === "endpoint_timeout" ? "The model-list request timed out. Ask the operator to check the listener and route." : "The endpoint was unreachable. Check the saved address and listener.";
+  } else if (["model_missing", "endpoint_http", "model_list_unreadable"].includes(probe)) {
+    step = "model list";
+    action = probe === "model_missing" ? "Check the saved model ID against the operator’s advertised list." : "Check the endpoint’s model-list response with the operator.";
+  } else if (row.status === "authentication_required") {
+    step = "sign-in"; action = "Complete the provider’s official sign-in, then verify the reviewer.";
+  } else if (typeof row.detail === "string" && row.detail.startsWith("Bumbler unsupported request setting: ")) {
+    step = "request settings";
+    const field = row.detail.slice("Bumbler unsupported request setting: ".length);
+    action = ["reasoning_effort", "response_format", "temperature", "max_tokens", "stream"].includes(field)
+      ? `Check support for ${field} on the selected model before retrying.` : "Check the selected model’s supported request settings.";
+  } else if (row.status === "invalid_output") {
+    step = "review validation"; action = "Inspect the private validation result and check the reviewer’s output format.";
+  } else if (row.partial) {
+    step = "split review"; action = "Inspect the per-piece outcomes to identify the unfinished assignments.";
+  } else if (row.detail === "Bumbler model server did not answer") {
+    step = "review request"; action = "Ask the operator whether the listener received this request before retrying.";
+  } else if (row.status === "timeout") {
+    step = "review deadline"; action = "Check the recorded duration and last progress with the operator before retrying.";
+  } else if (row.detail === "Windows code integrity blocked the launcher") {
+    step = "launch"; action = "Use the vendor-signed build and verify the launcher again.";
+  } else {
+    step = "review"; action = "Inspect the route status and recorded attempt in the private ledger.";
+  }
+  return { step, action, ...(probe === "model_advertised" ? { preflight: "Expected model advertised." } : {}) };
+}
 const LOG_TAIL_BYTES = 1024 * 1024;
 // Rows that say a route was not asked; they neither add to a run of failures nor end it.
 const NOT_RUN = new Set(["self_excluded", "not_dispatched"]);

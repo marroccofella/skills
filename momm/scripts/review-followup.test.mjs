@@ -14,6 +14,7 @@ import { digest } from './governor.mjs';
 import { privateTestFixture, realTempDir } from './private-test-fixture.mjs';
 import { preparePrivateEvidence } from './evidence-permissions.mjs';
 import { evidenceLocation } from './evidence-location.mjs';
+import { decisionHistory } from './decision-history.mjs';
 delete process.env.MOMM_EVIDENCE_HOME; // test isolation: this suite decides where its fixtures' evidence lives
 if (process.platform !== 'win32') process.umask(0o077); // fixture files must be owner-only: the evidence gate inspects their modes on POSIX
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -22,7 +23,7 @@ const source = rel => fs.readFileSync(path.join(root, rel), 'utf8');
 const tests = {};
 tests.quorum = () => {
   const code = source('momm/scripts/multi-review.mjs');
-  const build = vm.runInNewContext(code.slice(code.indexOf('function buildOutstanding('), code.indexOf('function buildInsights(')) + ';buildOutstanding', {fs, path, process, evidenceLocation});
+  const build = vm.runInNewContext(code.slice(code.indexOf('function buildOutstanding('), code.indexOf('function buildInsights(')) + ';buildOutstanding', {fs, path, process, evidenceLocation, decisionHistory});
   const rows = ['claude', 'grok'].map(agent => ({agent, status:'success'}));
   const failed = build([], rows, 'rev_synthetic', root, 2, null, {met:false, required:2, achieved:1});
   assert.equal(failed.review_quorum_met, false, 'merged route successes do not satisfy every split piece');

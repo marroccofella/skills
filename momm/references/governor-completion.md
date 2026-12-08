@@ -30,7 +30,7 @@ coverage records, never automatic completion receipts.
    minimal regression; run it on that baseline, record the real output and exit
    status, then fix and run the same test again. Investigate false findings with
    a concrete probe. Never paste or execute an unexamined reviewer snippet.
-4. Append one decision per item to `.ensemble_reviews/dispositions.jsonl`. Every
+4. Record one decision per stable item ID with the command below. Every
    finding (including a nit) and every suggestion needs a ruling. Applied material
    findings and behavioral suggestions need failing-before/passing-after records;
    style-only changes need a passing after record, and since 1.17 the bytes must show
@@ -53,6 +53,37 @@ explicitly correct the relevant row; blindly appending a conflicting duplicate
 intentionally fails. No history is silently rewritten by the tool.
 
 ## Record shapes
+
+From the reviewed project, inspect the run to get its stable item IDs, then record
+the governor's ruling. The writer binds the run, report, input, reviewer and
+finding automatically. Supply `--reviewer <source>` for a finding with several
+sources. Give check paths relative to the reviewed project using forward slashes.
+
+```text
+node "<installed-momm>/scripts/governor.mjs" --run <run_id>
+node "<installed-momm>/scripts/governor.mjs" --run <run_id> --decide <item_id> --disposition applied --reason "Regression reproduced and fixed" --change-kind behavior --reproduction .ensemble_reviews/checks/before.json --verification .ensemble_reviews/checks/after.json
+node "<installed-momm>/scripts/governor.mjs" --run <run_id> --decide <item_id> --disposition rejected --reason "Investigation found the guard covers this input" --verification .ensemble_reviews/checks/investigation.json
+node "<installed-momm>/scripts/governor.mjs" --run <run_id> --decide <item_id> --disposition deferred --reason "Waiting for a representative input"
+node "<installed-momm>/scripts/ledger.mjs" --preview-repairs
+```
+
+An exact repeat returns `already_recorded`. To resolve a deferred item, supply
+the final disposition, its normal checks and `--supersede <decision_sha256>`.
+Use the deferral hash printed by the writer, listed in the governor's
+`deferred_decisions`, or shown beside the deferred finding in the ledger.
+The original row and its reason stay in the file. Its hash binds the new row
+to that specific deferral. Only this transition counts as one effective ruling.
+A stale hash, a second final decision or a fork requires explicit reconciliation.
+A rejected suggestion only needs its reason.
+Use `--mutation <check-path>` to attach an optional mutation check to an applied
+decision. Each supplied check is read and validated locally. Deferred findings
+stay open for completion. Run the ledger builder to refresh the dashboard after
+recording decisions. It shows undecided findings, deferred findings, and malformed
+rows separately. The repair preview identifies source line numbers and candidate
+field-name mappings. It never updates the log or resolves a finding by guessing
+the author of a free-form row. Historical decisions with a unique finding ID and
+matching source can count for triage. Completion still requires the sealed item
+and its original evidence bindings.
 
 All file references are `{ "path": "project-relative/path", "sha256": "64 lowercase hex characters" }`.
 Use forward slashes. Files must be bounded local regular files (at most 8 MB each).

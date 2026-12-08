@@ -23,6 +23,12 @@ The tool captures actual output and exit status, test/source hashes, baseline sn
 verification archives the previous record by hash. Source/test/report mutation during a
 check refuses a success record. Zero is the test's result, not proof the chosen test is adequate.
 
+The ledger counts distinct final test commands whose records still validate on the
+same source bytes. Repeating the same command with the same test bytes updates its
+outcome. One invocation of a test suite counts as one check. The ledger never infers
+a subtest count from console prose. The completion receipt still validates the
+designated final test, the dispositions and the review quorum.
+
 **Recorded mutation (1.17, optional).** After the after check passes, revert only that one
 decision's change in the working tree, then run:
 
@@ -40,7 +46,9 @@ for that item, a warning and not a refusal. The validator reports how many appli
 a counting record and never requires one in 1.17. It is not proof: a revert that does not build
 also fails. Revert one decision at a time, never all fixes at once.
 
-Append decisions to the project's private dispositions log using the returned check references.
+Record each decision using the [governor decision command](governor-completion.md).
+Pass the returned check paths with `--reproduction`, `--verification` or `--mutation`
+as appropriate. The writer verifies the bytes and records the evidence hashes.
 Every original report and attempt remains unchanged. Completion still requires the separate
 governor validator, full source coverage, all dispositions and the required review quorum.
 For committed work use the candidate dispatcher's `--range <base>..<head>` (a two-tip diff,

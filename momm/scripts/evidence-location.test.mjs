@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
+import { decisionHistory } from './decision-history.mjs';
 import { fileURLToPath } from 'node:url';
 import { privateTestFixture } from './private-test-fixture.mjs';
 import { preparePrivateEvidence, requirePrivateEvidence, inspectEvidencePermissions, protectEvidence } from './evidence-permissions.mjs';
@@ -209,7 +210,7 @@ try {
     const source = fs.readFileSync(path.join(scripts, 'multi-review.mjs'), 'utf8');
     const a = source.indexOf('function buildOutstanding('), b = source.indexOf('function buildInsights(', a);
     assert(a > 0 && b > a, 'buildOutstanding extraction boundaries moved');
-    const actions = (env, evidenceLocation) => vm.runInNewContext(source.slice(a, b) + ';buildOutstanding', { evidenceLocation, fs, path, process: { env, platform: process.platform }, Math, JSON, String, Array })(
+    const actions = (env, evidenceLocation) => vm.runInNewContext(source.slice(a, b) + ';buildOutstanding', { evidenceLocation, decisionHistory, fs, path, process: { env, platform: process.platform }, Math, JSON, String, Array })(
       [{ severity: 'CRITICAL' }], [], 'rev_fixture', projectA).required_next_actions.join('\n');
     const refused = () => { throw Object.assign(new Error('unresolvable'), { code: 'MOMM_EVIDENCE_LOCATION' }); };
     const failing = actions({ MOMM_EVIDENCE_HOME: home }, refused);
