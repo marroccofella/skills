@@ -52,7 +52,8 @@ already deferred to 1.18.2 below.
   backend (power cap or heat) is not counted against the model. Bab's fall from about 21 to under
   6 tokens a second (2 November, below) fits this pattern.
 - **Say which part of a quoted scope failed.** A prepared two-file patch by Hal (commit
-  `099d9dda` on top of `60f55c5`, not yet on any branch of this repository) makes a scope refusal
+  `099d9dda` on top of `60f55c5`, on branch `hal/momm-1.18.2-quote-assessment-refusals`, draft
+  PR #83) makes a scope refusal
   name the entry and whether its quote, its assessment or both failed (`reviewed_scope[1]: ...`),
   without showing either text. It builds on the private `quotationDiagnostics` from 1.17. Checked
   on 8 December in a scratch copy: it applies cleanly to `60f55c5`, and its new regression test
