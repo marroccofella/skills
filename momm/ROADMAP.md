@@ -8,6 +8,86 @@ metadata events reported by Legion, while unknown events and terminal failures
 still refuse. Live Copilot and mixed-pool qualification remain separate from
 the offline compatibility checks. The local candidate also handles Copilot’s instruction.update event, launches Antigravity with agy, and reports the elapsed time and dispatcher phase during a connection check. Antigravity readiness uses its own model catalog. An explicit signed-out result routes users to interactive sign-in and keeps unattended verification from starting a browser consent flow.
 
+8 December 2026: proposed 1.18.2 scope. This is a proposal; none of it is implemented. It comes
+from a week of lab work in which locally hosted models reviewed each other's work, and from the
+MOMM evidence on one machine: 11 evidence folders, 129 review runs, 990 findings. 91 runs raised at
+least one finding; 50 of those have no disposition the ledger can count, and they hold 684 findings
+(69%). 40 disposition rows use field names the ledger cannot read (in one project all 34 of its
+rows use `agent`/`decision`/`item` where the ledger expects `reviewer`/`disposition`/`suggestion`),
+so they land under "unattributed" and "other". There are 19 completion receipts, 16 of them in one
+project: the protocol works where it is followed. In 28 runs (22%) no external reviewer completed.
+With so few decisions recorded, the track record, `investigation_order`, `verify_first`, the
+scorecard and the planned persona measurement have little to learn from. Proposed as a small
+patch, as 1.18.1 was, with every report change additive (rule of thumb 1). It adds to the items
+already deferred to 1.18.2 below.
+
+- **1. Close reviews by stable finding ID.** One command applies, rejects or defers a finding by
+  the stable ID `governor.mjs --run` already prints, checks the row when it is written, and is safe
+  to run again. The ledger shows outstanding items, and shows malformed historical rows separately
+  from undecided findings. Malformed rows are kept as they are; any repair is previewed before it
+  is applied. Acceptance: a fixture holding one decided run, one undecided run and one malformed
+  file produces exactly those counts and keeps the two kinds of problem apart.
+- **2. Lead the summary with coverage and disagreement.** SKILL.md step 9 asks only for the
+  disposition table. The summary should open with one line: local checks passed · external
+  reviews completed · findings awaiting decision (for example "Local checks 8/8 passed · external
+  reviews 3/4 completed · 5 findings awaiting decision"). A check with no evidence shows "not run",
+  never a pass. When reviewers accept code that fails a local check on the same revision, the
+  summary shows the contradiction. The same line belongs on the dashboard. Already shipped, and
+  kept: the terminal's "N routes did not review", the ledger's "no verdict — 0/N completed" badge
+  (1.11.1) and the quorum check at completion. One December verification shows the need: its local
+  checks reached 8/8 (6/8 before a correction) while its two fresh review runs completed 0/4 and
+  0/2 external reviews (`timeout`, `authentication_required`, `error`, `error`).
+- **3. Explain the first step that failed.** Tell apart an unreachable endpoint, a required
+  sign-in, an unsupported request setting and an invalid review, each with one recovery action.
+  When a model-list check succeeds and the review is then refused, show both events. A timeout on
+  its own leaves the cause open. The setup sample review uses the same model and request settings
+  as an ordinary review, with synthetic input. Three cases from the lab, as additive detail inside
+  the existing closed status vocabulary rather than new statuses: (a) an operating-system
+  code-integrity block, such as Windows Smart App Control refusing an unsigned runtime (exit
+  `0xC0E90002`): the recovery is the vendor-signed build, and MOMM never suggests switching the
+  protection off; this matters for native reviewer binaries and Bumbler servers on Windows; (b) an
+  unsupported request setting, naming the parameter the error names (a model's chat template
+  refused `reasoning_effort: medium` with HTTP 400); this joins the deferred per-Bumbler sampling
+  settings; (c) tokens per second recorded for each Bumbler request, so a timeout on a throttled
+  backend (power cap or heat) is not counted against the model. Bab's fall from about 21 to under
+  6 tokens a second (2 November, below) fits this pattern.
+- **Say which part of a quoted scope failed.** A prepared two-file patch by Hal (commit
+  `099d9dda` on top of `60f55c5`, on branch `hal/momm-1.18.2-quote-assessment-refusals`, draft
+  PR #83) makes a scope refusal
+  name the entry and whether its quote, its assessment or both failed (`reviewed_scope[1]: ...`),
+  without showing either text. It builds on the private `quotationDiagnostics` from 1.17. Checked
+  on 8 December in a scratch copy: it applies cleanly to `60f55c5`, and its new regression test
+  fails without the change and passes with it.
+- **Document Bab's per-run guidance.** On 30 November Bab returned a valid REJECT on a faulty
+  control (75.7 s) and a valid ACCEPT on its clean counterpart (24.5 s), one attempt each, with
+  this instruction passed per run as `--guidance 'bab=<instruction>'`:
+
+  > For reviewed_scope, choose one short complete line you actually reviewed. Copy that line
+  > character for character from the artifact into the quote field. In the separate assessment
+  > field, explain in one sentence what you checked on that line. Before submitting, verify the
+  > quote occurs in the artifact.
+
+  The same instruction saved in Bab's registry entry returned malformed JSON on a clean control.
+  Each is a single sample and the cause of the difference is not known, so the per-run form is
+  documented as the working invocation until it is.
+- **Qualify Bob and Bab on usefulness as well as validity.** A full panel on 30 November
+  (`rev_20261130192751_c9500316e666`) completed 5 of 6: Bab found the planted CRITICAL, and Bob
+  returned `error` ("model server did not answer"), so a quorum of 6 got 5. Bab's first review on
+  1 November noticed a seeded `||` bug and still returned ACCEPT (below): a valid reply is not the
+  same as a useful one. Bob and Bab qualify when the same full panel passes on three separate runs,
+  with every attempt kept. In each run both return their own valid review, flag the planted defect
+  with a grounded finding, raise no false CRITICAL on a clean control, and quote the real diff in a
+  way MOMM can verify. Three passes show repeatability on those cases only, not a reliability
+  percentage.
+
+For 1.19 the headline question is: does MOMM find more verified defects than the governor working
+alone, at the same cost and time? It is measured with the governor's own findings sealed (hashed
+and timestamped) before the peer reviews are revealed. That question and the lessons that support
+it are in the
+[ideas register](references/ideas-register.md#119-candidates-lessons-from-local-model-lab-work)
+with their "worth doing when" conditions. Release notes for this work cite counts only: no finding
+text, paths or project names.
+
 4 November 2026: 1.18.1 is released (signed tag `momm-1.18.1` on `99b5819`): a switch to keep a
 saved Bumbler out of default reviews, and a precise reason when a summary is refused. See the
 [gate record](references/gates-1.18.1.md). Deferred to 1.18.2: a pending-save test for the switch,
