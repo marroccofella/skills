@@ -183,6 +183,30 @@ whose shortcuts the gates exist to catch. So purpose clauses may only ever *tigh
 something that meets the text), never loosen one (accept something that fails it because it "meets
 the spirit"). A reviewer's appeal to intent is a claim like any other and needs evidence.
 
+## 1.19 candidates: lessons from local-model lab work
+
+**Origin.** A week of lab work in December 2026 in which locally hosted models reviewed each
+other's work, with a build-replication test and a program-checker test on 60 tasks. Recorded on
+8 December 2026. The 1.18.2 part (closing reviews by finding ID, the coverage line, failure
+classes, quote refusals and Bumbler qualification) is in [ROADMAP.md](../ROADMAP.md). Counts only:
+no finding text, paths or project names. Nothing here is implemented.
+
+**The headline question for 1.19: does MOMM find more verified defects than the governor working
+alone, at the same cost and time?** The first row is how to measure it; the rows after it support
+it. The baseline, placebo and blind-triage rows fill in parts of ideas already registered (the
+controlled benchmark, the persona field on dispositions, the "Scorecard and ratings" row above);
+they are not new features.
+
+| Idea | Origin | Why | Worth doing when |
+| --- | --- | --- | --- |
+| Governor-alone baseline: before seeing any peer review, the governor records its own findings, hashed and timestamped; after the reveal, count the extra catches that were confirmed | Program-checker and build-replication tests | The scorecard counts catches that are unique among reviewers, not catches beyond what the governor already had. On 60 tasks a plain retry repaired 5 answers and a retry given a checker program's evidence repaired 6, and neither caused a regression: the extra review bought one repair. In the build test the reviewed arm and the control arm ended with the same hands-on score | The governor's list is sealed before any review is read, so it cannot be filled in afterwards; the field is additive and stays in private evidence; the comparison is made at an equal budget of time and cost. It feeds the controlled benchmark under Measurement, not the governor's acceptance rate |
+| Rejecting a finding that carries runnable evidence needs a recorded counter-observation; when a rejected finding is later reproduced, the ledger marks the rejection "overturned" | Program-checker test | A checker program printed the correct value. One model used it and fixed its answer; another overruled it by asserting, without a check of its own, that the checker had miscounted. Evidence was set aside on assertion alone | Findings say whether they carry runnable evidence (a test, a command's output, a checker's result) in an additive field, and "overturned" is computed from a later recorded reproduction, never typed by hand |
+| Test a guidance or persona change against a neutral wording of the same length as well as against the old text | Build-replication test; Bab's plain-versus-own guidance comparison (5/8 against 5/8, ROADMAP 2 November) | About 30 tokens of different wording alone changed one build's output, while identical prompts gave byte-identical output under greedy decoding. Without a same-length neutral arm, "the persona helped" cannot be told apart from "any change to the prompt moves the output" | The persona effectiveness measurement (ROADMAP, Planned) or any guidance comparison is run. It extends rule of thumb 3 (a negative control for every reviewer-facing prompt change) and does not replace it |
+| Optional blind triage: hide which route raised a finding until the decision is recorded, then reveal it | Builds in the lab were scored blind; the blind, critique and reveal steps already exist in guided image generation (`generation-rounds.mjs`) | `insights` shows each route's track record and investigation order before triage. That primes the governor, so the scorecard partly measures the governor's own bias: the Goodhart risk in the "Scorecard and ratings" row above | Opt-in and off by default; the decisions' hash and time are recorded before the reveal, as a blind critique already is; every plausible CRITICAL is still reproduced whatever its label, and reading `insights` to the user moves to after the reveal in this mode |
+| Score Bumbler answers for content and format separately: the scorecard splits a route's format-valid rate from its right-call rate | Local reviewer models in the lab | For one local model the misses were format failures while the answers themselves were right. `quotes_unverified` already keeps the content of an answer whose quotes fail, so the content can be judged | The right-call rate is measured against known answers (the planted-defect and clean controls of the Bumbler qualification in ROADMAP, or the controlled benchmark), not against the governor's acceptance rate alone |
+| A per-project governor lease in the evidence folder (run id, harness, start time), so the validator can tell "changed by another writer since dispatch" apart from "changed by your fix" | Two agents editing the same folder at once | One agent regenerated a file over the other's patch. MOMM assumes one governor per project at a time and cannot yet see when that is not so | The lease is evidence, never a lock that blocks the owner; a stale lease is reported, never silently taken over; nothing in it leaves the private evidence folder |
+| Record concurrency and run order beside every latency before timeouts are learned from them | Speed comparisons in the lab | The speed results needed a reversed second pass to separate drift (heat, power caps, long uptime) from real differences between backends | Ledger-learned route caps or adaptive timeouts (1.17 candidates above) are switched on; every timing row says how many requests ran at once and where it fell in the run |
+
 ## Measurement, datasets and services
 
 | Idea | Origin | Why | Worth doing when |
