@@ -12,15 +12,19 @@ export const BUMBLER_GUIDANCE='\n\n## How to review as a Bumbler\nThink in at mo
 // 1.18.2: small models repeatedly reported the mistake on a deleted line of a correct fix, while the same
 // model accepted the fixed file. For a diff that removes lines they also get the new side, worked out here.
 // The rule is ours and joins the system role; the code is artifact text and stays in the untrusted part.
-export const AFTER_CHANGE_RULE='\n\n## This artifact is a diff that removes lines\nLines starting with - are already deleted and never run. After the diff, a section headed CODE AFTER THE CHANGE shows the same hunks with the change applied. Judge that code against the stated intent. A mistake that is only on a - line has been fixed by this change: do not report it. Do report the change if the code after it does something wrong, or if a deleted line was still needed.';
+export const AFTER_CHANGE_RULE='\n\n## This artifact contains a diff that removes lines\nInside its hunks (the lines under an @@ line), lines starting with - are already deleted and never run. After the diff, a section headed CODE AFTER THE CHANGE shows the same hunks with the change applied. Judge that code against the stated intent. A mistake that is only on a - line has been fixed by this change: do not report it. Do report the change if the code after it does something wrong, or if a deleted line was still needed. In reviewed_scope, quote code lines, never the headings of that section.';
 const MAX_AFTER_BYTES=20_000,HUNK_COUNTS=/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 export function afterChangeView(artifact){
- const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown=null,removed=false,ended=false;
+ const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown=null,gone=false,removed=false,ended=false;
  if(lines.at(-1)==='')lines.pop(); // the end of the last line, not a blank line of its own
  for(let i=0;i<lines.length;i++){
   // Diff text after a finished hunk that no header announces means the counts are too low: a cut-short view
   // would mislead, so there is none. Only a real header pair, a new file or a mail signature may follow.
-  if(lines[i].startsWith('--- ')&&lines[i+1]?.startsWith('+++ ')){i++;ended=false;file=lines[i].slice(4).replace(/^b\//,'').split('\t')[0];continue;}
+  if(lines[i].startsWith('--- ')&&lines[i+1]?.startsWith('+++ ')){
+   // Git quotes unusual names; a deleted file is named by its old side.
+   const name=text=>text.slice(4).split('\t')[0].replace(/^"(.*)"$/,'$1').replace(/^[ab]\//,''),old=name(lines[i]),now=name(lines[++i]);
+   ended=false;gone=now==='/dev/null';file=gone?`${old} (deleted)`:now;continue;
+  }
   if(lines[i].startsWith('diff --git ')||lines[i]==='-- '||/^commit [0-9a-f]+/.test(lines[i]))ended=false;
   else if(ended&&/^[ +-]/.test(lines[i]))return null;
   const hunk=HUNK_COUNTS.exec(lines[i]);if(!hunk)continue;
@@ -33,8 +37,8 @@ export function afterChangeView(artifact){
    if(before<0||after<0)return null;
   }
   ended=true;
-  if(file!==shown){out.push(file==='/dev/null'?'(file deleted)':`File ${file??'(unnamed)'}`);shown=file;}
-  if(kept.length)out.push(`From line ${hunk[2]}:`,...kept);else if(file!=='/dev/null')out.push(`(lines removed after line ${hunk[2]})`);
+  if(file!==shown){out.push(`File ${file??'(unnamed)'}`);shown=file;}
+  if(kept.length)out.push(`From line ${hunk[2]}:`,...kept);else if(!gone)out.push(`(lines removed after line ${hunk[2]})`);
  }
  if(!removed)return null;
  const view=`\n\nCODE AFTER THE CHANGE\n${out.join('\n')}\n`;

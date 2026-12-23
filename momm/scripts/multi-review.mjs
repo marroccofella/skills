@@ -1859,7 +1859,7 @@ async function dispatchReviewer(agent, artifact, options, settings) {
     command = process.execPath;
     // The client learns the run's deadline (fixed below, once) and whether it may wait on a busy server.
     args = [BUMBLER_CLIENT, bumbler.base_url, bumbler.model, String(bumbler.max_tokens), "", bumbler.wait_when_busy !== false && options.noRetry !== true ? "1" : "0"];
-    // A second look asks about one claim under its own contract, so only a review gets the after-change view.
+    // Only a review gets the after-change view. Second looks refuse Bumblers today; one would have its own contract.
     const after = options.replyContract ? null : afterChangeView(artifact);
     const prompt = assemblePrompt(`${contract}${BUMBLER_GUIDANCE}${after ? AFTER_CHANGE_RULE : ""}`, [bumbler.guidance ? `## This Bumbler's own guidance, from its owner\n${sanitizeText(bumbler.guidance).value}` : "", options.guidanceRoutes?.[agent] ?? ""].filter(Boolean).join("\n\n"), artifact), boundary = prompt.indexOf(`\n\n${ARTIFACT_DELIMITER}`);
     // The rules go in the system role, the untrusted artifact stays in the user message.

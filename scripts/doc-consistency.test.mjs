@@ -310,7 +310,8 @@ for (const [file, text] of [['momm/references/upgrade-prompt.md', read('momm/ref
   const tracked = execFileSync(resolveGit(), ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(name => name && fs.existsSync(path.join(root, name)));
   const known = new Set(tracked), folders = new Set(tracked.flatMap(file => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
   // A comment inside a code sample is not a heading, and a link inside one is not a link.
-  const prose = text => text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[`~]*[ \t]*\r?$/gm, '');
+  const prose = text => text.replace(/^[ \t]*(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n[\s\S]*?^[ \t]*(?:\1\2)[`~]*[ \t]*\r?$/gm, '');
+  assert.equal(prose('```x``` y\n[l](z.md)\n- i\n  ```\n  [m](n.md)\n  ```\n'), '```x``` y\n[l](z.md)\n- i\n\n');
   assert.equal(prose('a\n```sh\n# not a heading\n```\nb'), 'a\n\nb');
   const anchors = new Map(), slug = heading => heading.trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
   const anchorsOf = file => {
