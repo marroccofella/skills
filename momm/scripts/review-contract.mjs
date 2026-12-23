@@ -46,7 +46,8 @@ const lookAlike = (value) => value
 // an exact excerpt of the old or the new file, which the diff fully determines, so it counts. Each hunk
 // gives its old side (context and removed lines) and its new side (context and added lines); hunks are
 // kept apart by a NUL line, so no quote spans two, and no quote can mix removed and added lines. Only
-// text with a unified-diff hunk header is read this way; the comparison is exact.
+// text with a unified-diff hunk header is read this way. 1.18.2: a side compares like any other text,
+// so look-alikes and whitespace runs are set aside here too (NUL is not whitespace: hunks stay apart).
 const HUNK = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
 function diffSides(artifact) {
   const lines = artifact.replaceAll("\r\n", "\n").split("\n");
@@ -67,7 +68,8 @@ function diffSides(artifact) {
   return sides.map(side => side.join("\n\u0000\n"));
 }
 const oneSideQuoted = (quote, sides) => Boolean(sides) && !quote.includes("\u0000")
-  && sides.some(side => side.includes(quote.replaceAll("\r\n", "\n")));
+  && (sides.some(side => side.includes(quote.replaceAll("\r\n", "\n")))
+    || (lookAlike(quote) && (sides.comparable ??= sides.map(lookAlike)).some(side => side.includes(lookAlike(quote)))));
 /**
  * The reviewed_scope quote rule on its own (1.17 B5 reuses it for a second look): 1 to 12 entries,
  * each quoting the supplied artifact exactly (typographic look-alikes and whitespace runs aside) with

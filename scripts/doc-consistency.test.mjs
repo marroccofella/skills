@@ -1,5 +1,7 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { DEFAULT_SETTINGS } from '../momm/scripts/update-clock.mjs';
+import { resolveGit } from '../momm/scripts/governor.mjs';
 delete process.env.MOMM_EVIDENCE_HOME; // test isolation: this suite decides where its fixtures' evidence lives
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8');
 assert(!read('README.md').includes('POSIX process-group coverage remains open work'),'README contradicts implemented supervised process groups');
@@ -301,5 +303,27 @@ for (const [file, text] of [['momm/references/upgrade-prompt.md', read('momm/ref
   const reviews = read('momm/references/gates-1.17.1.md').replace(/\r\n/g, '\n').split('\n## Reviews\n')[1].split('\n## ')[0];
   const entry = (reviews.split(/\n(?=- `rev_)/).find((block) => block.startsWith('- `rev_20261004130329_38fbda81466d`')) ?? '').replace(/\s+/g, ' ');
   assert(entry && !/none of the three/.test(entry) && /piece 1 had three valid reviews/.test(entry) && /piece 5 had two/.test(entry), 'gates-1.17.1.md: the entry of rev_20261004130329 must say how many valid reviews pieces 1 and 5 had, so that "quorum on all five pieces" can be checked against it');
+}
+// 1.18.2: the roadmap linked two planning files that were never committed, and the ideas register linked a
+// heading that had been renamed. Every relative link in tracked Markdown must reach a tracked file and heading.
+{
+  const tracked = execFileSync(resolveGit(), ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const known = new Set(tracked), folders = new Set(tracked.flatMap(file => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const anchors = new Map(), slug = heading => heading.trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  const anchorsOf = file => {
+    if (!anchors.has(file)) { const text = read(file); anchors.set(file, new Set([...text.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map(m => slug(m[1])).concat([...text.matchAll(/\b(?:id|name)="([^"]+)"/g)].map(m => m[1])))); }
+    return anchors.get(file);
+  };
+  const broken = [];
+  for (const file of tracked.filter(name => name.endsWith('.md') && fs.existsSync(path.join(root, name)))) {
+    const prose = read(file).replace(/^```[\s\S]*?^```/gm, '');
+    for (const [, link] of prose.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
+      const [target, anchor] = link.split('#'), resolved = target ? path.posix.normalize(path.posix.join(path.posix.dirname(file), decodeURIComponent(target))).replace(/\/$/, '') : file;
+      if (!known.has(resolved) && !folders.has(resolved) && resolved !== '.') broken.push(`${file} -> ${link}`);
+      else if (anchor && resolved.endsWith('.md') && !anchorsOf(resolved).has(anchor)) broken.push(`${file} -> ${link} (no such heading)`);
+    }
+  }
+  assert.deepEqual(broken, [], 'relative Markdown links that reach nothing');
 }
 console.log(JSON.stringify({passed:true,checks:'supervised-vs-detached process limitations, verification checklist and separate default-off update controls'}));

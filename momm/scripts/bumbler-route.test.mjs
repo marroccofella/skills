@@ -1,6 +1,6 @@
 // Real multi-review CLI against a local stand-in model server. No real model, credential or tailnet traffic.
 import assert from 'node:assert/strict';import {createHash} from 'node:crypto';import fs from 'node:fs';import http from 'node:http';import os from 'node:os';import path from 'node:path';import {spawn,spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {sampleTargetId,bumblerAnswer,bumblerBase,bumblerRest,BUMBLER_CLIENT,busyWait,listBumblers,loadBumblers,probeBumblerModels,removeBumbler,saveBumbler} from './bumbler-route.mjs';
+import {AFTER_CHANGE_RULE,afterChangeView,sampleTargetId,bumblerAnswer,bumblerBase,bumblerRest,BUMBLER_CLIENT,busyWait,listBumblers,loadBumblers,probeBumblerModels,removeBumbler,saveBumbler} from './bumbler-route.mjs';
 import {inspectCompletion} from './governor.mjs';
 import {privateTestFixture} from './private-test-fixture.mjs';
 delete process.env.MOMM_EVIDENCE_HOME;
@@ -9,6 +9,18 @@ const diff='diff --git a/sample.js b/sample.js\n--- a/sample.js\n+++ b/sample.js
 const review={review_status:'complete',verdict:'ACCEPT',confidence:0.8,summary:'Synthetic Bumbler review.',reviewed_scope:[{quote:'const a = 2;',assessment:'Synthetic change inspected.'}],findings:[],suggested_improvements:[]};
 for(const good of ['http://127.0.0.1:9/v1','http://100.64.0.1:8080/v1','https://100.127.255.1:8080/v1'])assert.equal(bumblerBase(good),good);
 for(const bad of ['http://8.8.8.8:8080/v1','http://example.com/v1','http://100.128.0.1/v1','http://100.64.0.1:8080/v2','http://user:pw@100.64.0.1/v1','http://100.64.0.1/v1?x=1','http://100.64.0.1:8080/v1?','http://100.64.0.1:8080/v1#','not a url'])assert.throws(()=>bumblerBase(bad),undefined,bad);
+// 1.18.2: a diff that removes lines is also shown to a Bumbler with the change applied. Nothing is guessed:
+// a diff whose own line counts do not add up, an oversized one and one without deletions get no view.
+{
+ const view=afterChangeView(diff);assert.match(view,/^\n\nCODE AFTER THE CHANGE\nFile sample\.js\nFrom line 1:\nconst a = 2;\n$/);
+ const multi='--- a/x.js\n+++ b/x.js\n@@ -4,3 +4,2 @@ fn\n keep\n--- a/looks-like-a-header\n-old\n+new\n--- a/y.js\n+++ b/y.js\n@@ -0,0 +1 @@\n+added\n\\ No newline at end of file\n';
+ assert.equal(afterChangeView(multi),'\n\nCODE AFTER THE CHANGE\nFile x.js\nFrom line 4:\nkeep\nnew\nFile y.js\nFrom line 1:\nadded\n');
+ assert.equal(afterChangeView(diff.replaceAll('\n','\r\n')),view,'CRLF gives the same code');
+ assert.match(afterChangeView('--- a/z.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n'),/\(file deleted\)/);
+ for(const none of ['const a = 1;','','- a list\n- of points\n',diff.replace('-const a = 1;\n','').replace('-1 +1','-0,0 +1'),
+  diff.replace('@@ -1 +1 @@','@@ -1,3 +1,3 @@'),diff+'+one line more than the header counts\n',
+  diff.replace('+const a = 2;','+'+'x'.repeat(21_000))])assert.equal(afterChangeView(none),null,none.slice(0,120));
+}
 const parent=fs.realpathSync.native(privateTestFixture('momm-bumbler-test-'));
 const home=path.join(parent,'reviewers'),project=path.join(parent,'project');fs.mkdirSync(home,{mode:0o700});fs.mkdirSync(project,{mode:0o700});
 const save=value=>fs.writeFileSync(path.join(home,'bumblers.json'),JSON.stringify(value),{mode:0o600});
@@ -77,6 +89,10 @@ try{
  answer=reply(JSON.stringify(review));
  const good=await run(['--reviewers','bab'],diff);assert.equal(row(good)?.status,'success',JSON.stringify(row(good)));assert.equal(row(good).verdict,'ACCEPT');
  assert.equal(seen.length,1);assert.equal(seen[0].body.model,'synthetic-open-model');assert.equal(seen[0].body.max_tokens,512);assert.equal(seen[0].headers.authorization,undefined,'this route carries no credential');assert.equal(seen[0].body.messages[0].role,'system','MOMM rules arrive as a system message');assert.equal(seen[0].body.messages[1].role,'user');assert.doesNotMatch(seen[0].body.messages[0].content,/const a = 2;/,'the artifact stays out of the system message');assert.match(seen[0].body.messages[1].content,/const a = 2;/);assert.match(seen[0].body.messages[0].content,/How to review as a Bumbler/);assert.match(seen[0].body.messages[0].content,/Speak your mind in colourful language\./);assert.equal(seen[0].body.response_format.type,'json_object');
+
+ // The rule is MOMM's, so it is a system instruction; the code is artifact text, so it never leaves the user message.
+ assert(seen[0].body.messages[0].content.includes(AFTER_CHANGE_RULE.trim()));assert.doesNotMatch(seen[0].body.messages[0].content,/CODE AFTER THE CHANGE\n/);
+ assert(seen[0].body.messages[1].content.endsWith(diff+afterChangeView(diff)),'the whole diff first, then the code after it');
  fs.writeFileSync(path.join(project,'change.diff'),diff);const gate=await run(['--reviewers','bab','--min-success','1','--input','change.diff'],'');assert.equal(row(gate)?.status,'success');assert.equal(gate.report.quorum.achieved,1,'a Bumbler that completes a valid review is a genuine reviewer and its vote counts');assert.equal(gate.code,0);assert.equal(row(gate).credential,'none');assert.equal(row(gate).model,'synthetic-open-model');assert.equal(row(gate).max_tokens,512);assert.equal(row(gate).timeout_ms,30000);assert.equal(row(gate).base_url,undefined,'reports reach the public evidence export, so the address stays out');assert.equal(row(gate).endpoint_sha256,createHash('sha256').update(`http://127.0.0.1:${server.address().port}/v1`).digest('hex'));assert(!JSON.stringify(gate.report).includes(`127.0.0.1:${server.address().port}`));
  process.env.MOMM_EVIDENCE_HOME=path.join(parent,'evidence');const recount=inspectCompletion(project,gate.report.run_id);delete process.env.MOMM_EVIDENCE_HOME;assert.equal(recount.quorum?.achieved,1,'the governor recount agrees');assert.equal(recount.quorum.met,true);
  const preflight=await run(['--preflight'],'');assert(preflight.report.routes.some(route=>route.agent==='bab'),'preflight lists every default recipient');
@@ -95,6 +111,7 @@ try{
  assert.equal(row(sample).timeout_ms, row(gate).timeout_ms);
  assert.doesNotMatch(JSON.stringify(seen.at(-1).body),/colourful language|private-sample-marker|const a = 2/);
  assert.match(seen.at(-1).body.messages[1].content,/function identity/);
+ assert.doesNotMatch(JSON.stringify(seen.at(-1).body),/CODE AFTER THE CHANGE/,'text that is not a diff gets neither the view nor its rule');
  answer=response=>{response.writeHead(400);response.end(JSON.stringify({error:{code:'unsupported_parameter',param:'reasoning_effort',message:'private-provider-context'}}));};
  const refusedSample=await run([...sampleArgs,sampleTargetId({base_url:modelBase,model:'synthetic-open-model'})],diff);
  const refused=row(refusedSample);

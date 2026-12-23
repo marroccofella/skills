@@ -297,5 +297,15 @@ await test('a fenced answer with a wrong quote or an incomplete contract is stil
   assert.equal((await invoke(events1091(fenced(JSON.stringify(wrong))))).status,'invalid_output');
   assert.equal((await invoke(events1091(fenced(JSON.stringify({...payload,review_status:'pending'}))))).status,'invalid_output');
 });
+// Follow-up kept from the 23 December range review (rev_20261223082325_3ed3acc1b95b): these ran only in a
+// separate qualification file until now.
+await test('malformed inventory errors fail closed, and changed instructions need a fresh completed turn',async()=>{
+ for(const errors of [null,'error',{},42])assert.equal((await invoke([event('session.custom_agents_updated',{errors}),...events()])).status,'error');
+ assert.equal((await invoke([event('session.custom_agents_updated',{agents:[]}),...events()])).status,'success');
+ const mid=events1091();mid.splice(mid.findLastIndex(x=>x.type==='assistant.turn_end'),0,event('instruction.update'));
+ assert.equal((await invoke(mid)).status,'invalid_output');
+ const updated=[...events1091().slice(0,-1),event('instruction.update'),...events1091().slice(14)];
+ assert.equal((await invoke(updated)).status,'success');
+});
 console.log(JSON.stringify({passed:checks.filter(c=>c.passed).length,total:checks.length,checks},null,2));
 if(checks.some(c=>!c.passed))process.exitCode=1;

@@ -21,6 +21,13 @@ The per-run instruction used on the faulty and clean controls was:
 
 > For reviewed_scope, choose one short complete line you actually reviewed. Copy that line character for character from the artifact into the quote field. In the separate assessment field, explain in one sentence what you checked on that line. Before submitting, verify the quote occurs in the artifact.
 
+Two causes behind failed Bumbler controls were found on 23 December and fixed in
+the candidate. A quote from one side of a diff was compared byte for byte, while
+any other quote sets whitespace runs and look-alikes aside, so real lines joined
+with a space were refused. And a small model reads a deleted line as live code, so
+a diff that removes lines now reaches a Bumbler with the code after the change
+beside it. Neither replaces the panel runs above.
+
 The saved-guidance trial produced malformed JSON. The cause is still open.
 
 The December audit covered 11 folders and 129 runs. Of 91 runs with findings,
@@ -406,8 +413,8 @@ projects and a coherent next-version wishlist. The proposed charter is **evidenc
 before agreement**: source-bound context, explicit disputes, governed empirical
 investigation and a narrow host/MCP interface. The full 44-card wishlist, technical
 directions, acceptance controls, dependencies, scope recommendation and corrections
-to the supplied competitive claims are in [the 1.19 preplan](references/plan-1.19.md).
-[The research dossier](references/research-1.19.md) distinguishes selected pinned
+to the supplied competitive claims are in the 1.19 preplan, and its research dossier
+(both are local planning drafts, never published here) distinguishes selected pinned
 source inspection from documentation-only comparisons. Two whole-file planning
 reviews met two-route quorum; all 25 items have rulings(20 modified, 5 rejected), and
 the corrected document bytes passed local completion checks. These scoped records

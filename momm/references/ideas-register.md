@@ -109,7 +109,7 @@ sign-off. The 1.17 design plan gets its own review, with the plan inside the pro
 ## 1.17 design candidate: loophole-aware critical review
 
 **Origin.** Owner proposal, 28 September 2026: "we need much more critical thinking." Roadmap entry:
-[ROADMAP.md, "1.17"](../ROADMAP.md#117-design-no-code-before-its-plan). The idea is a
+[ROADMAP.md, "1.17"](../ROADMAP.md#117-released-built-from-its-reviewed-plan). The idea is a
 *structural discrepancy*: a rule obeyed to the letter while its purpose is defeated. Rules are finite
 text laid over dynamic behaviour, so a capable actor finds the gaps. That applies to statutes and tax
 codes, and equally to software, where the actor may be a user, an attacker or an agent optimising

@@ -22,7 +22,7 @@ import { attemptRecord, startAttempt, persistAttempt, attemptTotals } from "./at
 import { ARTIFACT_DELIMITER, resolveGuidance, assemblePrompt, guidanceReportFields, writeGuidanceSidecar, trustProject, validateGuidance } from "./guidance.mjs";
 import { splitDiff, headerOnlyQuote } from "./split.mjs";
 import { createScheduler } from "./scheduler.mjs";
-import { BUILT_IN_ROUTES, BUMBLER_CLIENT, BUMBLER_GUIDANCE, sampleTargetId, bumblerAnswer, bumblerReadiness, bumblerRest, loadBumblers } from "./bumbler-route.mjs";
+import { BUILT_IN_ROUTES, BUMBLER_CLIENT, BUMBLER_GUIDANCE, AFTER_CHANGE_RULE, afterChangeView, sampleTargetId, bumblerAnswer, bumblerReadiness, bumblerRest, loadBumblers } from "./bumbler-route.mjs";
 import { ROLE_NAMES, loadRole, loadAllRoles, roleBrief, roleSection, roleGuidanceLayer, staleBriefNotices } from "./roles.mjs";
 import { ATTEMPT_BUDGET, COVERABLE_STATUSES, MODEL_FAMILIES, runPieceCovers, coverSection, coverReportRow, pieceCoverSummary } from "./cover.mjs";
 import { runSecondLook } from "./second-look.mjs";
@@ -1854,9 +1854,11 @@ async function dispatchReviewer(agent, artifact, options, settings) {
     command = process.execPath;
     // The client learns the run's deadline (fixed below, once) and whether it may wait on a busy server.
     args = [BUMBLER_CLIENT, bumbler.base_url, bumbler.model, String(bumbler.max_tokens), "", bumbler.wait_when_busy !== false && options.noRetry !== true ? "1" : "0"];
-    const prompt = assemblePrompt(`${contract}${BUMBLER_GUIDANCE}`, [bumbler.guidance ? `## This Bumbler's own guidance, from its owner\n${sanitizeText(bumbler.guidance).value}` : "", options.guidanceRoutes?.[agent] ?? ""].filter(Boolean).join("\n\n"), artifact), boundary = prompt.indexOf(`\n\n${ARTIFACT_DELIMITER}`);
+    // A second look asks about one claim under its own contract, so only a review gets the after-change view.
+    const after = options.replyContract ? null : afterChangeView(artifact);
+    const prompt = assemblePrompt(`${contract}${BUMBLER_GUIDANCE}${after ? AFTER_CHANGE_RULE : ""}`, [bumbler.guidance ? `## This Bumbler's own guidance, from its owner\n${sanitizeText(bumbler.guidance).value}` : "", options.guidanceRoutes?.[agent] ?? ""].filter(Boolean).join("\n\n"), artifact), boundary = prompt.indexOf(`\n\n${ARTIFACT_DELIMITER}`);
     // The rules go in the system role, the untrusted artifact stays in the user message.
-    input = JSON.stringify({ system: prompt.slice(0, boundary), user: prompt.slice(boundary + 2) });
+    input = JSON.stringify({ system: prompt.slice(0, boundary), user: prompt.slice(boundary + 2) + (after ?? "") });
   } else {
     return { agent, status: "unsupported", detail: "no reviewed adapter exists" };
   }
