@@ -1318,7 +1318,8 @@ function copilotReviewPayload(stdout) {
     "instruction.update", "session.info", "session.auto_mode_resolved", "session.mcp_servers_loaded", "session.tools_updated",
     "user.message", "assistant.turn_start", "model.call_start", "model.call_finished", "assistant.message",
     "tool.execution_start", "tool.execution_complete", "assistant.turn_end", "assistant.reasoning",
-    "session.usage_checkpoint", "assistant.idle", "result", "session.warning", "model.call_final_result"]);
+    "session.usage_checkpoint", "assistant.idle", "result", "session.warning", "model.call_final_result",
+    "session.managed_settings_resolved"]);
   let events;
   try {
     events = String(stdout).split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
@@ -1338,6 +1339,10 @@ function copilotReviewPayload(stdout) {
     return invalid(`unrecognized event type (${named}); verify this CLI's output contract`);
   }
   if (events.some(e => e.type === "model.call_final_result" && e.data?.result !== "success")) return invalid("a model call did not report success");
+  // Copilot 1.0.129 (synthetic capture, 23 December 2026) reports which organisation settings apply. When it
+  // could not work them out it fails closed, and so does MOMM.
+  if (events.some(e => e.type === "session.managed_settings_resolved"
+    && (e.data?.failClosed !== false || (e.data.permissionsContext && e.data.permissionsContext.failClosed !== false)))) return invalid("its managed settings could not be resolved");
   if (events.filter(e => e.type === "result").length !== 1 || events.at(-1).type !== "result" || events.at(-1).exitCode !== 0) {
     return invalid("a single final result with numeric exitCode 0 is required");
   }

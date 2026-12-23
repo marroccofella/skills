@@ -307,5 +307,11 @@ await test('malformed inventory errors fail closed, and changed instructions nee
  const updated=[...events1091().slice(0,-1),event('instruction.update'),...events1091().slice(events1091().findIndex(x=>x.type==='assistant.turn_start'))];
  assert.equal((await invoke(updated)).status,'success');
 });
+await test('Copilot 1.0.129 managed-settings notice is accepted only when its policy was resolved',async()=>{
+ const notice=data=>[...events1091().slice(0,1),event('session.managed_settings_resolved',data),...events1091().slice(1)];
+ const resolved={source:'none',serverManaged:false,failClosed:false,managedKeys:[],permissionsContext:{failClosed:false}};
+ assert.equal((await invoke(notice(resolved))).status,'success');
+ for(const data of [{...resolved,failClosed:true},{...resolved,permissionsContext:{failClosed:true}},{...resolved,failClosed:undefined},{}])assert.equal((await invoke(notice(data))).status,'invalid_output');
+});
 console.log(JSON.stringify({passed:checks.filter(c=>c.passed).length,total:checks.length,checks},null,2));
 if(checks.some(c=>!c.passed))process.exitCode=1;
