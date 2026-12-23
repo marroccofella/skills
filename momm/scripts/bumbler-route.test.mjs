@@ -17,8 +17,13 @@ for(const bad of ['http://8.8.8.8:8080/v1','http://example.com/v1','http://100.1
  assert.equal(afterChangeView(multi),'\n\nCODE AFTER THE CHANGE\nFile x.js\nFrom line 4:\nkeep\nnew\nFile y.js\nFrom line 1:\nadded\n');
  assert.equal(afterChangeView(diff.replaceAll('\n','\r\n')),view,'CRLF gives the same code');
  assert.match(afterChangeView('--- a/z.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n'),/\(file deleted\)/);
+ for(const whole of [diff+'-- \n2.51.0\n',diff+'\ncommit 0123abc\n\n    - a message bullet\n\n'+diff,diff+diff.slice(diff.indexOf('--- '))])assert.match(afterChangeView(whole)??'',/const a = 2;/,'a mail signature, a second commit and a second file are not surplus lines');
+ assert.match(afterChangeView('--- a/z.js\n+++ b/z.js\n@@ -3,2 +2,0 @@\n-a\n-b\n'),/File z\.js\n\(lines removed after line 2\)/);
  for(const none of ['const a = 1;','','- a list\n- of points\n',diff.replace('-const a = 1;\n','').replace('-1 +1','-0,0 +1'),
   diff.replace('@@ -1 +1 @@','@@ -1,3 +1,3 @@'),diff+'+one line more than the header counts\n',
+  // Reproduced from review rev_20261223085811_6f620e5ee7bf: each of these got a partial or invented view.
+  diff+'-- extra\n',diff+'--- extra\n',diff+'+++ extra\n',diff+'\\ No newline at end of file\n+c\n',diff+'\n+c\n',
+  diff.replace('@@ -1 +1 @@','@@ -1,2 +1,2 @@'),
   diff.replace('+const a = 2;','+'+'x'.repeat(21_000))])assert.equal(afterChangeView(none),null,none.slice(0,120));
 }
 const parent=fs.realpathSync.native(privateTestFixture('momm-bumbler-test-'));

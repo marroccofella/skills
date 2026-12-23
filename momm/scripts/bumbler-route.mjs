@@ -15,9 +15,14 @@ export const BUMBLER_GUIDANCE='\n\n## How to review as a Bumbler\nThink in at mo
 export const AFTER_CHANGE_RULE='\n\n## This artifact is a diff that removes lines\nLines starting with - are already deleted and never run. After the diff, a section headed CODE AFTER THE CHANGE shows the same hunks with the change applied. Judge that code against the stated intent. A mistake that is only on a - line has been fixed by this change: do not report it. Do report the change if the code after it does something wrong, or if a deleted line was still needed.';
 const MAX_AFTER_BYTES=20_000,HUNK_COUNTS=/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 export function afterChangeView(artifact){
- const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown=null,removed=false;
+ const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown=null,removed=false,ended=false;
+ if(lines.at(-1)==='')lines.pop(); // the end of the last line, not a blank line of its own
  for(let i=0;i<lines.length;i++){
-  if(lines[i].startsWith('+++ ')){file=lines[i].slice(4).replace(/^b\//,'').split('\t')[0];continue;}
+  // Diff text after a finished hunk that no header announces means the counts are too low: a cut-short view
+  // would mislead, so there is none. Only a real header pair, a new file or a mail signature may follow.
+  if(lines[i].startsWith('--- ')&&lines[i+1]?.startsWith('+++ ')){i++;ended=false;file=lines[i].slice(4).replace(/^b\//,'').split('\t')[0];continue;}
+  if(lines[i].startsWith('diff --git ')||lines[i]==='-- '||/^commit [0-9a-f]+/.test(lines[i]))ended=false;
+  else if(ended&&/^[ +-]/.test(lines[i]))return null;
   const hunk=HUNK_COUNTS.exec(lines[i]);if(!hunk)continue;
   let before=Number(hunk[1]??1),after=Number(hunk[3]??1);const kept=[];
   // The header's own counts end the hunk, so a deleted line that looks like a header is still a deleted line.
@@ -27,10 +32,9 @@ export function afterChangeView(artifact){
    else if(line[0]===' '||line===''){before--;after--;kept.push(line.slice(1));}else if(line[0]!=='\\')return null;
    if(before<0||after<0)return null;
   }
-  // A header that counts too few lines would cut the view short and mislead: send no view instead.
-  const next=lines[i+1]??'';if(/^[ +-]/.test(next)&&!/^(?:\+\+\+|---?) /.test(next))return null;
+  ended=true;
   if(file!==shown){out.push(file==='/dev/null'?'(file deleted)':`File ${file??'(unnamed)'}`);shown=file;}
-  if(kept.length)out.push(`From line ${hunk[2]}:`,...kept);
+  if(kept.length)out.push(`From line ${hunk[2]}:`,...kept);else if(file!=='/dev/null')out.push(`(lines removed after line ${hunk[2]})`);
  }
  if(!removed)return null;
  const view=`\n\nCODE AFTER THE CHANGE\n${out.join('\n')}\n`;

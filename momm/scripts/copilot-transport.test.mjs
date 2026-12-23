@@ -304,7 +304,7 @@ await test('malformed inventory errors fail closed, and changed instructions nee
  assert.equal((await invoke([event('session.custom_agents_updated',{agents:[]}),...events()])).status,'success');
  const mid=events1091();mid.splice(mid.findLastIndex(x=>x.type==='assistant.turn_end'),0,event('instruction.update'));
  assert.equal((await invoke(mid)).status,'invalid_output');
- const updated=[...events1091().slice(0,-1),event('instruction.update'),...events1091().slice(14)];
+ const updated=[...events1091().slice(0,-1),event('instruction.update'),...events1091().slice(events1091().findIndex(x=>x.type==='assistant.turn_start'))];
  assert.equal((await invoke(updated)).status,'success');
 });
 console.log(JSON.stringify({passed:checks.filter(c=>c.passed).length,total:checks.length,checks},null,2));

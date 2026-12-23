@@ -67,9 +67,13 @@ function diffSides(artifact) {
   flush();
   return sides.map(side => side.join("\n\u0000\n"));
 }
-const oneSideQuoted = (quote, sides) => Boolean(sides) && !quote.includes("\u0000")
-  && (sides.some(side => side.includes(quote.replaceAll("\r\n", "\n")))
-    || (lookAlike(quote) && (sides.comparable ??= sides.map(lookAlike)).some(side => side.includes(lookAlike(quote)))));
+function oneSideQuoted(quote, sides) {
+  if (!sides || quote.includes("\u0000")) return false;
+  const exact = quote.replaceAll("\r\n", "\n");
+  if (sides.some(side => side.includes(exact))) return true;
+  const comparable = lookAlike(quote);
+  return Boolean(comparable) && (sides.comparable ??= sides.map(lookAlike)).some(side => side.includes(comparable));
+}
 /**
  * The reviewed_scope quote rule on its own (1.17 B5 reuses it for a second look): 1 to 12 entries,
  * each quoting the supplied artifact exactly (typographic look-alikes and whitespace runs aside) with
