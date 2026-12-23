@@ -311,14 +311,16 @@ for (const [file, text] of [['momm/references/upgrade-prompt.md', read('momm/ref
   const known = new Set(tracked), folders = new Set(tracked.flatMap(file => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
   // A comment inside a code sample is not a heading, and a link inside one is not a link.
   const prose = text => {
+    // Indentation is a column, not a character count: a tab moves to the next multiple of four.
+    const column = indent => [...indent].reduce((at, c) => c === '\t' ? at + 4 - at % 4 : at + 1, 0);
     let fence = null;
     return text.split(/\r?\n/).filter(line => {
       const [, indent, marks, rest] = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
       if (!fence) {
         if (!marks || (marks[0] === '`' && rest.includes('`'))) return true;
-        fence = { indent: indent.length, marks }; return false;
+        fence = { indent: column(indent), marks }; return false;
       }
-      if (marks?.startsWith(fence.marks) && !rest.trim() && indent.length <= fence.indent + 3) fence = null;
+      if (marks?.startsWith(fence.marks) && !rest.trim() && column(indent) <= fence.indent + 3) fence = null;
       return false;
     }).join('\n');
   };
@@ -326,6 +328,7 @@ for (const [file, text] of [['momm/references/upgrade-prompt.md', read('momm/ref
     ['a\n```sh\n# not a heading\n```\nb', 'a\nb'], ['a\r\n~~~\r\n```\r\n~~~\r\nb', 'a\nb'], ['````\n```\n[x](y.md)\n````\nb', 'b'],
     ['```x``` y\n[l](z.md)\n- i\n  ```\n  [m](n.md)\n  ```', '```x``` y\n[l](z.md)\n- i'],
     ['```md\n    ```\n[fake](x.md)\n```\n[broken](missing.md)', '[broken](missing.md)'],
+    ['```md\n\t```\n[fake](x.md)\n```\n[broken](missing.md)', '[broken](missing.md)'], ['\t\t```sh\n\t\techo hi\n        ```\n[l](z.md)', '[l](z.md)'], ['a\n```\n[x](y.md)', 'a'],
   ]) assert.equal(prose(text), kept);
   const anchors = new Map(), slug = heading => heading.trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
   const anchorsOf = file => {

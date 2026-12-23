@@ -407,7 +407,7 @@ try {
     assert.equal(unsafe.status, 4);
     assert.match(unsafe.stderr, /unknown item/);
     const lock = path.join(fixture, ".ensemble_reviews", "dispositions.lock");
-    fs.mkdirSync(lock);
+    fs.mkdirSync(lock, { mode: 0o700 }); // as the real writer makes it: POSIX refuses evidence folders others can read
     try {
       const blocked = run(args);
       assert.equal(blocked.status, 4);
