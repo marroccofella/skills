@@ -8,6 +8,8 @@ alongside a failed check on the same reviewed bytes. Route diagnostics retain
 the model-list outcome and give a recovery action for the first observed
 failure. A setup sample uses the saved Bumbler model, generation settings and
 review deadline with synthetic input and no personal guidance.
+Copilot accepts custom-agent inventory updates without errors. A change to
+instructions invalidates the prior answer until a new turn completes.
 
 Before release, keep all attempts from three full-panel runs: a seeded defect,
 a clean control and a representative diff. Both Bumblers must independently

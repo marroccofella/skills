@@ -45,7 +45,7 @@ if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath
 const processScope = createProcessScope();
 processScope.installSignalHandlers();
 
-const MOMM_VERSION = "1.18.1";
+const MOMM_VERSION = "1.18.2";
 const REPORT_SCHEMA = "momm-report/1";
 const VERSIONS_URL = "https://raw.githubusercontent.com/marroccofella/skills/main/versions.json";
 
@@ -1314,7 +1314,7 @@ function copilotReviewPayload(stdout) {
   const invalid = detail => ({ payload: null, status: "invalid_output", detail: `Copilot machine output refused: ${detail}` });
   const failed = () => ({ payload: null, status: "error", detail: "Copilot returned a terminal failure event; no earlier answer was accepted." });
   // Copilot 1.0.112 can emit these session metadata events before a review response.
-  const known = new Set(["session.start", "session.skills_loaded", "session.model_change",
+  const known = new Set(["session.start", "session.skills_loaded", "session.model_change", "session.custom_agents_updated",
     "instruction.update", "session.info", "session.auto_mode_resolved", "session.mcp_servers_loaded", "session.tools_updated",
     "user.message", "assistant.turn_start", "model.call_start", "model.call_finished", "assistant.message",
     "tool.execution_start", "tool.execution_complete", "assistant.turn_end", "assistant.reasoning",
@@ -1327,6 +1327,8 @@ function copilotReviewPayload(stdout) {
     return invalid("expected JSONL event objects");
   }
   if (events.some(e => e.type === "session.error" || e.type === "session.abort" || e.is_error === true || e.error
+    || (e.type === "session.custom_agents_updated" && Object.hasOwn(e.data ?? {}, "errors")
+      && (!Array.isArray(e.data.errors) || e.data.errors.length > 0))
     || (e.type === "result" && Number.isInteger(e.exitCode) && e.exitCode !== 0))) return failed();
   const unknown = [...new Set(events.map(e => e.type).filter(type => !known.has(type)))];
   if (unknown.length) {
@@ -1341,7 +1343,8 @@ function copilotReviewPayload(stdout) {
   }
   let turn = null, answer = null, completed = false;
   for (const e of events.slice(0, -1)) {
-    if (e.type === "user.message") { turn = null; answer = null; completed = false; }
+    // A changed instruction requires a fresh completed turn. Do not interpret or log its body.
+    if (e.type === "user.message" || e.type === "instruction.update") { turn = null; answer = null; completed = false; }
     if (e.type === "assistant.turn_start") { turn = e.data?.turnId; answer = null; completed = false; }
     if (e.type === "assistant.message") { answer = e.data; completed = false; }
     if (e.type === "assistant.turn_end") {

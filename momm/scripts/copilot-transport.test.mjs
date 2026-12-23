@@ -189,6 +189,18 @@ await test('instruction.update is bookkeeping and cannot supply a missing review
   assert.equal(accepted.status,'success',accepted.detail);
   assert(!JSON.stringify(accepted).includes('INSTRUCTION_SENTINEL'));
   assert.notEqual((await invoke(rows.filter(row=>row.type!=='assistant.message'))).status,'success');
+  const lateUpdate=events1091();
+  lateUpdate.splice(-1,0,event('instruction.update'));
+  assert.equal((await invoke(lateUpdate)).status,'invalid_output');
+});
+await test('custom-agent inventory can report warnings but cannot hide errors',async()=>{
+  const rows = data => [event('session.custom_agents_updated', data), ...events()];
+  const accepted = await invoke(rows({ agents: [], warnings: ['PRIVATE_WARNING'], errors: [] }));
+  assert.equal(accepted.status,'success',accepted.detail);
+  assert(!JSON.stringify(accepted).includes('PRIVATE_WARNING'));
+  const failed = await invoke(rows({ agents: [], errors: ['PRIVATE_ERROR'] }));
+  assert.equal(failed.status,'error');
+  assert(!JSON.stringify(failed).includes('PRIVATE_ERROR'));
 });
 await test('a model call whose final result is not success is refused, and so is one without a result',async()=>{
   // MISSING removes the field: a default parameter would silently turn undefined back into success.
