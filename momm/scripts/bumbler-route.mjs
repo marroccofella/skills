@@ -15,7 +15,7 @@ export const BUMBLER_GUIDANCE='\n\n## How to review as a Bumbler\nThink in at mo
 export const AFTER_CHANGE_RULE='\n\n## This artifact contains a diff that removes lines\nInside its hunks (the lines under an @@ line), lines starting with - are already deleted and never run. After the diff, a section headed CODE AFTER THE CHANGE shows the same hunks with the change applied. Judge that code against the stated intent. A mistake that is only on a - line has been fixed by this change: do not report it. Do report the change if the code after it does something wrong, or if a deleted line was still needed. In reviewed_scope, quote code lines, never the headings of that section.';
 const MAX_AFTER_BYTES=20_000,HUNK_COUNTS=/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 export function afterChangeView(artifact){
- const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown=null,gone=false,removed=false,ended=false;
+ const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown,gone=false,removed=false,ended=false;
  if(lines.at(-1)==='')lines.pop(); // the end of the last line, not a blank line of its own
  for(let i=0;i<lines.length;i++){
   // Diff text after a finished hunk that no header announces means the counts are too low: a cut-short view

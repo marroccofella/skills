@@ -19,6 +19,7 @@ for(const bad of ['http://8.8.8.8:8080/v1','http://example.com/v1','http://100.1
  // From review rev_20261223090630_26434b78a8fc: every deleted file is named, not only the first and not anonymously.
  assert.match(afterChangeView(['z','y'].map(n=>`--- a/${n}.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n`).join('')),/\nFile z\.js \(deleted\)\nFile y\.js \(deleted\)\n$/);
  assert.match(afterChangeView('--- "a/\\303\\251.js"\n+++ "b/\\303\\251.js"\n@@ -1 +1 @@\n-a\n+b\n'),/\nFile \\303\\251\.js\n/);
+ assert.match(afterChangeView('@@ -1 +1 @@\n-a\n+b\n'),/\nFile \(unnamed\)\nFrom line 1:\nb\n$/);
  assert.match(AFTER_CHANGE_RULE,/contains a diff[\s\S]*under an @@ line/,'text around a diff may hold ordinary lists');
  for(const whole of [diff+'-- \n2.51.0\n',diff+'\ncommit 0123abc\n\n    - a message bullet\n\n'+diff,diff+diff.slice(diff.indexOf('--- '))])assert.match(afterChangeView(whole)??'',/const a = 2;/,'a mail signature, a second commit and a second file are not surplus lines');
  assert.match(afterChangeView('--- a/z.js\n+++ b/z.js\n@@ -3,2 +2,0 @@\n-a\n-b\n'),/File z\.js\n\(lines removed after line 2\)/);

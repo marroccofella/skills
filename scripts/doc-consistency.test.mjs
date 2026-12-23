@@ -310,9 +310,23 @@ for (const [file, text] of [['momm/references/upgrade-prompt.md', read('momm/ref
   const tracked = execFileSync(resolveGit(), ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(name => name && fs.existsSync(path.join(root, name)));
   const known = new Set(tracked), folders = new Set(tracked.flatMap(file => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
   // A comment inside a code sample is not a heading, and a link inside one is not a link.
-  const prose = text => text.replace(/^[ \t]*(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n[\s\S]*?^[ \t]*(?:\1\2)[`~]*[ \t]*\r?$/gm, '');
-  assert.equal(prose('```x``` y\n[l](z.md)\n- i\n  ```\n  [m](n.md)\n  ```\n'), '```x``` y\n[l](z.md)\n- i\n\n');
-  assert.equal(prose('a\n```sh\n# not a heading\n```\nb'), 'a\n\nb');
+  const prose = text => {
+    let fence = null;
+    return text.split(/\r?\n/).filter(line => {
+      const [, indent, marks, rest] = /^([ \t]*)(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+      if (!fence) {
+        if (!marks || (marks[0] === '`' && rest.includes('`'))) return true;
+        fence = { indent: indent.length, marks }; return false;
+      }
+      if (marks?.startsWith(fence.marks) && !rest.trim() && indent.length <= fence.indent + 3) fence = null;
+      return false;
+    }).join('\n');
+  };
+  for (const [text, kept] of [
+    ['a\n```sh\n# not a heading\n```\nb', 'a\nb'], ['a\r\n~~~\r\n```\r\n~~~\r\nb', 'a\nb'], ['````\n```\n[x](y.md)\n````\nb', 'b'],
+    ['```x``` y\n[l](z.md)\n- i\n  ```\n  [m](n.md)\n  ```', '```x``` y\n[l](z.md)\n- i'],
+    ['```md\n    ```\n[fake](x.md)\n```\n[broken](missing.md)', '[broken](missing.md)'],
+  ]) assert.equal(prose(text), kept);
   const anchors = new Map(), slug = heading => heading.trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
   const anchorsOf = file => {
     if (!anchors.has(file)) { const text = prose(read(file)); anchors.set(file, new Set([...text.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map(m => slug(m[1])).concat([...text.matchAll(/\b(?:id|name)="([^"]+)"/g)].map(m => m[1])))); }
