@@ -1,4 +1,4 @@
-# MOMM 1.18.2 development candidate
+# MOMM 1.18.2 release candidate
 
 The published stable release remains 1.18.1.
 

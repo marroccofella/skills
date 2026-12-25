@@ -1,13 +1,20 @@
 {
   "_comment": "Source of truth for published skill versions. Skills read this (cached daily, fail-silent) to tell users when an update is available. Bump the entry whenever you bump a skill's version.",
-  "momm": "1.18.1",
-  "momm_development": {
-    "version": "1.18.2",
-    "stable": "1.18.1",
-    "notes_path": "momm/references/release-1.18.2.md"
-  },
+  "momm": "1.18.2",
   "momm_release_schema": "momm-releases/1",
   "momm_releases": [
+    {
+      "version": "1.18.2",
+      "tag": "momm-1.18.2",
+      "changes": [
+        "Setup Center guides reviewer installation, sign-in and a live synthetic check. The standard installer installs missing reviewer CLIs by default.",
+        "Copilot recognises managed settings and current CLI session events while preserving validation of the final answer.",
+        "Bumblers receive a derived view of the code after a change. Review scope refusals identify the entry and field at fault.",
+        "Governor decisions use stable item IDs. Review summaries report external coverage, outstanding decisions and the first observed blocker."
+      ],
+      "sha256": "7ec5c3dfcdfe5a911b940deacdb925b161fcca3cdd59176a9c4bbd56614fe650",
+      "hash_covers": "git-tree-blobs-excluding-versions/1"
+    },
     {
       "version": "1.18.1",
       "tag": "momm-1.18.1",
