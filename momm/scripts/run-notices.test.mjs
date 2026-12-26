@@ -203,6 +203,20 @@ try {
     assert.deepEqual(second.report.reviewers.map((r) => r.agent), ['no-such-route']);
     assert.deepEqual(first.report.source_snapshot.files.map((f) => f.path), ['input.txt']);
   });
+  await test('coverage distinguishes missing checks, partial assignments and same-source disagreements', () => {
+    const rows = [{agent:'codex',status:'self_excluded'}, {agent:'a',status:'success',verdict:'ACCEPT'},
+      {agent:'b',status:'success',partial:true,verdict:'ACCEPT'}, {agent:'c',status:'timeout'}];
+    const summarize = (check, awaiting) => notices.coverageSummary(rows, 'codex', check, awaiting);
+    assert.equal(summarize(null, 2).headline, 'Local checks: not run · External reviews: 1/3 completed · Findings awaiting decision: 2');
+    assert.match(summarize({status:'failed',same_reviewed_source:true}, 0).disagreement, /^1 external/);
+    assert.equal(summarize({status:'failed',same_reviewed_source:false}, 0).disagreement, null);
+    assert.match(summarize({status:'unverified'}, null).headline, /unverified.*unknown/);
+    assert.match(summarize({status:'failed',same_reviewed_source:true,passed:6,total:8}, 1).headline, /6\/8 passed/);
+    assert.equal(notices.recoveryAdvice({status:'timeout'}).step,'review deadline');
+    assert.equal(notices.recoveryAdvice({status:'authentication_required'}).step,'sign-in');
+    assert.equal(notices.recoveryAdvice({status:'invalid_output'}).step,'review validation');
+    assert.equal(notices.recoveryAdvice({status:'error'}, {readiness_status:'endpoint_unreachable'}).step,'model list');
+  });
   await test('S4: the help says where a gate review of a diff belongs', () => {
     const help = spawnSync(process.execPath, [dispatcher, '--help'], { encoding: 'utf8', windowsHide: true, timeout: 30000, env: { ...process.env, NO_UPDATE_CHECK: '1' } });
     assert.equal(help.status, 0, help.stderr);

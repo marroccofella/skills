@@ -9,6 +9,41 @@ export const BUILT_IN_ROUTES=new Set(['codex','gemini','claude','antigravity','c
 // General guidance from the first real Bumbler runs: lower-powered models accepted bugs they had noticed,
 // ran out of tokens thinking, spliced quotes and raised findings with no failing input.
 export const BUMBLER_GUIDANCE='\n\n## How to review as a Bumbler\nThink in at most ten short steps, because your whole reply shares one token limit and time is limited. Never restate a line or a thought. Stop thinking and answer once you have tried the values. Work in this order:\n1. Find what the code must do: a stated contract, comment, function name or test. If nothing says, state the intent you assumed in your summary.\n2. For every condition and return, try real values and work out the result: zero, one, the exact boundary, just past it, a negative, an empty input, and each side of every || and &&.\n3. If any value breaks what the code must do, report a finding that names that value, and use MODIFY or REJECT. Never answer ACCEPT while your own notes say a condition is wrong or always true.\n4. If every value holds, answer ACCEPT with no findings. Do not invent problems: code you would write differently, or two names computed differently, is not a defect unless you can name an input that goes wrong.\n5. A diff shows only part of a file. Compare the lines starting with + with the stated intent, and check that lines starting with - did not remove something still needed. If they do what the intent says and you cannot name an input that goes wrong, answer ACCEPT with no findings. Assume names defined outside the shown text exist: never claim something is undefined, missing or unused unless the supplied text proves it. A + line that adds a value or field is not a defect just because a nearby line differs.\n6. Set confidence from the values you actually tried.\nYour final reply is the JSON object only, starting with { and ending with }, with nothing before or after it. Always include at least one reviewed_scope quote, even when you answer ACCEPT. Each quote is copied exactly from one single line of the artifact, at most 500 characters and part of a long line if needed, without a leading + or -, never joined to another line and never shortened with dots. line_range counts lines of the supplied artifact. target_file is a name that appears in the artifact, otherwise null.';
+// 1.18.2: small models repeatedly reported the mistake on a deleted line of a correct fix, while the same
+// model accepted the fixed file. For a diff that removes lines they also get the new side, worked out here.
+// The rule is ours and joins the system role; the code is artifact text and stays in the untrusted part.
+export const AFTER_CHANGE_RULE='\n\n## This artifact contains a diff that removes lines\nInside its hunks (the lines under an @@ line), lines starting with - are already deleted and never run. After the diff, a section headed CODE AFTER THE CHANGE shows the same hunks with the change applied. Judge that code against the stated intent. A mistake that is only on a - line has been fixed by this change: do not report it. Do report the change if the code after it does something wrong, or if a deleted line was still needed. In reviewed_scope, quote code lines, never the headings of that section.';
+const MAX_AFTER_BYTES=20_000,HUNK_COUNTS=/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+export function afterChangeView(artifact){
+ const lines=String(artifact??'').replaceAll('\r\n','\n').split('\n'),out=[];let file=null,shown,gone=false,removed=false,ended=false;
+ if(lines.at(-1)==='')lines.pop(); // the end of the last line, not a blank line of its own
+ for(let i=0;i<lines.length;i++){
+  // Diff text after a finished hunk that no header announces means the counts are too low: a cut-short view
+  // would mislead, so there is none. Only a real header pair, a new file or a mail signature may follow.
+  if(lines[i].startsWith('--- ')&&lines[i+1]?.startsWith('+++ ')){
+   // Git quotes unusual names; a deleted file is named by its old side.
+   const name=text=>text.slice(4).split('\t')[0].replace(/^"(.*)"$/,'$1').replace(/^[ab]\//,''),old=name(lines[i]),now=name(lines[++i]);
+   ended=false;gone=now==='/dev/null';file=gone?`${old} (deleted)`:now;continue;
+  }
+  if(lines[i].startsWith('diff --git ')||lines[i]==='-- '||/^commit [0-9a-f]+/.test(lines[i]))ended=false;
+  else if(ended&&/^[ +-]/.test(lines[i]))return null;
+  const hunk=HUNK_COUNTS.exec(lines[i]);if(!hunk)continue;
+  let before=Number(hunk[1]??1),after=Number(hunk[3]??1);const kept=[];
+  // The header's own counts end the hunk, so a deleted line that looks like a header is still a deleted line.
+  while(before>0||after>0){
+   const line=lines[++i];if(line===undefined)return null;
+   if(line[0]==='-'){before--;removed=true;}else if(line[0]==='+'){after--;kept.push(line.slice(1));}
+   else if(line[0]===' '||line===''){before--;after--;kept.push(line.slice(1));}else if(line[0]!=='\\')return null;
+   if(before<0||after<0)return null;
+  }
+  ended=true;
+  if(file!==shown){out.push(`File ${file??'(unnamed)'}`);shown=file;}
+  if(kept.length)out.push(`From line ${hunk[2]}:`,...kept);else if(!gone)out.push(`(lines removed after line ${hunk[2]})`);
+ }
+ if(!removed)return null;
+ const view=`\n\nCODE AFTER THE CHANGE\n${out.join('\n')}\n`;
+ return Buffer.byteLength(view)>MAX_AFTER_BYTES?null:view;
+}
 const NAME=/^[a-z][a-z0-9-]{0,31}$/,FIELDS=new Set(['base_url','model','max_tokens','timeout_seconds','guidance','rest_seconds','parallel','wait_when_busy','enabled']);
 const problem=(name,detail)=>Error(`Bumbler ${name}: ${detail}`);
 const MAX_CONFIG_BYTES=1_000_000;

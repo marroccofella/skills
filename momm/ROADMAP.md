@@ -1,5 +1,47 @@
 # MOMM Roadmap — alignment record
 
+1.18.2 candidate, qualification pending. The governor can record a decision by
+stable item ID. The ledger separates outstanding findings from damaged decision
+rows and previews historical repairs. The governor summary leads with local
+checks, external coverage, and pending findings. The ledger flags acceptance
+alongside a failed check on the same reviewed bytes. Route diagnostics retain
+the model-list outcome and give a recovery action for the first observed
+failure. A setup sample uses the saved Bumbler model, generation settings and
+review deadline with synthetic input and no personal guidance.
+Copilot accepts custom-agent inventory updates without errors. A change to
+instructions invalidates the prior answer until a new turn completes.
+
+Before release, keep all attempts from three full-panel runs: a seeded defect,
+a clean control and a representative diff. Both Bumblers must independently
+ground the defect, avoid false critical findings on the control and quote the
+representative change. Use the per-run `--guidance reviewer=...` form for the
+quote instruction exercised on the controls. Record each run separately.
+
+The per-run instruction used on the faulty and clean controls was:
+
+> For reviewed_scope, choose one short complete line you actually reviewed. Copy that line character for character from the artifact into the quote field. In the separate assessment field, explain in one sentence what you checked on that line. Before submitting, verify the quote occurs in the artifact.
+
+Two causes behind failed Bumbler controls were found on 23 December and fixed in
+the candidate. A quote from one side of a diff was compared byte for byte, while
+any other quote sets whitespace runs and look-alikes aside, so real lines joined
+with a space were refused. And a small model reads a deleted line as live code, so
+a diff that removes lines now reaches a Bumbler with the code after the change
+beside it. Neither replaces the panel runs above.
+
+The saved-guidance trial produced malformed JSON. The cause is still open.
+
+The December audit covered 11 folders and 129 runs. Of 91 runs with findings,
+50 had no countable decision, accounting for 684 of 990 findings. The audit
+found 40 unreadable decision rows, 19 completion receipts and 28 runs in
+which zero external reviewers finished. The earlier full panel completed 5/6.
+The quote diagnostic identifies the entry and whether its quote, assessment
+or both failed. It does not print either text. A timeout alone leaves its
+cause unknown. Per-request hardware speed remains a follow-up.
+
+The [1.19 ideas register](references/ideas-register.md#119-candidates-lessons-from-local-model-lab-work)
+proposes measuring additional verified defects against a governor working
+alone under the same time and cost limits.
+
 Follow-up candidate on the published 1.18.1 source. First-run setup identifies the
 machine and project, explains launcher discovery, and leads with one reviewer.
 Saved Bumblers have a read-only model-list check and an explicit sample review bound to the displayed model and address. Setup samples exclude personal and project guidance. Local review cards
@@ -155,7 +197,7 @@ issuer registration, native activation, backend release observer or reviewer-poo
 eligibility is inferred. The issued-key shadow worker remains separate and disabled.
 
 **Published manifest version:** `versions.json` (`momm`) names the current release.
-Today they say **1.18.1** for publication. Stable is **1.18.1**, signed tag `momm-1.18.1`,
+Today they say **1.18.2** for publication after qualification. Stable is **1.18.1**, signed tag `momm-1.18.1`,
 released on 4 November 2026 after exact-main CI and six hosted lifecycle cells passed.
 1.17.4 was folded into 1.18.0 and has no tag of its own. Nothing else
 in this file gets to say "current". Website notes live in
@@ -371,8 +413,8 @@ projects and a coherent next-version wishlist. The proposed charter is **evidenc
 before agreement**: source-bound context, explicit disputes, governed empirical
 investigation and a narrow host/MCP interface. The full 44-card wishlist, technical
 directions, acceptance controls, dependencies, scope recommendation and corrections
-to the supplied competitive claims are in [the 1.19 preplan](references/plan-1.19.md).
-[The research dossier](references/research-1.19.md) distinguishes selected pinned
+to the supplied competitive claims are in the 1.19 preplan, and its research dossier
+(both are local planning drafts, never published here) distinguishes selected pinned
 source inspection from documentation-only comparisons. Two whole-file planning
 reviews met two-route quorum; all 25 items have rulings(20 modified, 5 rejected), and
 the corrected document bytes passed local completion checks. These scoped records

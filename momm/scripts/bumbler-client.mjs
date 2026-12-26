@@ -18,6 +18,18 @@ const send=()=>{if(Date.now()>=limit)stop('Bumbler model server was not asked: t
  if(response.statusCode===429){response.resume();if(waitWhenBusy!=='1')stop('Bumbler model server answered HTTP 429 (busy)');const wait=busyWait(response.headers['retry-after'],waits++);if(Date.now()+wait>=limit)stop('Bumbler model server stayed busy until the time limit');process.stderr.write(`Bumbler model server is busy; asking again in ${Math.ceil(wait/1000)} s\n`);setTimeout(send,wait);return;}
  const reply=[];let bytes=0;response.on('data',chunk=>{bytes+=chunk.length;if(bytes>MAX_REPLY_BYTES)stop('Bumbler reply was too large');reply.push(chunk);});response.on('error',()=>stop('Bumbler connection failed during the reply'));
  response.on('end',()=>{
+  if (response.statusCode === 400 || response.statusCode === 422) {
+    let error;
+    try { error = JSON.parse(Buffer.concat(reply).toString('utf8')).error; } catch {}
+    const message = typeof error === 'string' ? error : error?.message;
+    for (const field of ['reasoning_effort', 'response_format', 'temperature', 'max_tokens', 'stream']) {
+      const named = error?.param === field || (typeof message === 'string' && new RegExp('\\b' + field + '\\b', 'i').test(message));
+      if (named && (['unsupported_parameter', 'unsupported_value'].includes(error?.code) ||
+          (typeof message === 'string' && /unsupported|not supported|does not support|unrecognized|unknown (?:field|parameter)/i.test(message)))) {
+        stop('Bumbler unsupported request setting: ' + field);
+      }
+    }
+  }
   if(response.statusCode<200||response.statusCode>=300)stop(`Bumbler model server answered HTTP ${response.statusCode}`);
   let choice;try{choice=JSON.parse(Buffer.concat(reply).toString('utf8')).choices?.[0];}catch{stop('Bumbler reply was not JSON');}
   if(typeof choice?.message?.content!=='string')stop('Bumbler reply had no message content');

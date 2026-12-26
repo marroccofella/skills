@@ -14,12 +14,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { decisionHash, decisionHistory } from "./decision-history.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { inspectCompletion } from "./governor.mjs";
+import { appendDispositionRow, inspectCompletion, itemIdentity, withDispositionLock } from "./governor.mjs";
 import { requirePrivateEvidence } from "./evidence-permissions.mjs";
 import { evidenceLocation, readEvidenceProject } from "./evidence-location.mjs";
 import { privateTestFixture } from "./private-test-fixture.mjs";
+import { coverageSummary, recoveryAdvice } from "./run-notices.mjs";
 // Windows launch guard (see launch-guard.mjs): a bare command launched without a shell is looked up in
 // THIS process's current directory before PATH unless this process carries the variable. Kept inline so
 // a script copied on its own still runs.
@@ -383,7 +385,7 @@ function appendRating(er, args) {
   for (const t of tags) if (!CORE_TAGS.has(t) && !/^x-[a-z0-9-]{1,40}$/.test(t)) throw new Error(`unknown tag "${t}" (core: ${[...CORE_TAGS].join(", ")}; custom tags start with x-)`);
   const note = noteAt > -1 ? String(args[noteAt + 1] ?? "").slice(0, 500) : "";
   const row = { kind: "review_rating", timestamp: new Date().toISOString(), run_id: runId, reviewer, rating, tags, note };
-  fs.appendFileSync(path.join(er, "dispositions.jsonl"), `${JSON.stringify(row)}\n`, {mode:0o600});
+  withDispositionLock(er, () => appendDispositionRow(er, Buffer.from(JSON.stringify(row))));
   return row;
 }
 
@@ -413,6 +415,57 @@ function ledgerSelfTest() {
   };
   const spoken = narrationFor(run, report, [{ disposition: "applied" }, { disposition: "rejected" }]);
   const tests = {
+    backlog_distinguishes_decided_untriaged_and_malformed_without_writing_on_preview: (() => {
+      const dir = privateTestFixture("momm-ledger-backlog-");
+      try {
+        const er = path.join(dir, ".ensemble_reviews"), reportDir = path.join(er, "reports");
+        fs.mkdirSync(reportDir, { recursive: true, mode: 0o700 });
+        const findings = [{ id: "F1", issue: "Check path", severity: "WARNING", sources: ["claude"] }];
+        const ids = ["rev_decided","rev_undecided","rev_clean"];
+        const records = ids.map((run_id, index) => {
+          const report = { run_id, governor: "codex", input_sha256: "a".repeat(64), reviewers: [], findings: index === 2 ? [] : findings };
+          const encoded = JSON.stringify(report);
+          fs.writeFileSync(path.join(reportDir, run_id + ".json"), encoded);
+          return { run_id, input_sha256: report.input_sha256, report_sha256: createHash("sha256").update(encoded).digest("hex") };
+        });
+        fs.writeFileSync(path.join(er, "review-log.jsonl"), records.map(r => JSON.stringify(r)).join("\n"));
+        const rows = [JSON.stringify({ run_id: ids[0], reviewer: "claude", finding_id: "F1", disposition: "rejected", reason: "Investigated", suggestion: "Check path" }),
+          JSON.stringify({ run_id: ids[1], agent: "claude", decision: "applied", item: "F1", reason: "Old format" }), "{broken"];
+        const file = path.join(er, "dispositions.jsonl"), original = rows.join("\n");
+        fs.writeFileSync(file, original);
+        const runPreview = () => spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--preview-repairs"], { cwd: dir, encoding: "utf8", timeout: 60_000 });
+        const child = runPreview();
+        if (child.status !== 0) return false;
+        const preview = JSON.parse(child.stdout);
+        const initial = preview.mode === "read_only" && preview.malformed_rows === 2 && preview.issues[0].line === 2
+          && preview.issues[0].mappings.length === 3 && preview.issues[1].line === 3
+          && preview.findings.decided === 1 && preview.findings.awaiting === 1 && preview.findings.runs_awaiting === 1
+          && preview.findings.unavailable_runs === 0 && fs.readFileSync(file,"utf8") === original && !fs.existsSync(path.join(er,"ledger.html"));
+        if (!initial) return false;
+        const decided = JSON.parse(rows[0]);
+        const deferral = { ...decided, run_id: ids[1], disposition: "deferred", governor: "codex",
+          item_id: itemIdentity(records[1].report_sha256, "finding", null, 0, findings[0]),
+          input_sha256: records[1].input_sha256, report_sha256: records[1].report_sha256 };
+        fs.appendFileSync(file, "\n" + [
+          { ...decided, disposition: "unknown" },
+          deferral,
+        ].map(row => JSON.stringify(row)).join("\n"));
+        const changed = runPreview();
+        if (changed.status !== 0) return false;
+        const updated = JSON.parse(changed.stdout);
+        const build = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { cwd: dir, encoding: "utf8", timeout: 60_000 });
+        if (build.status !== 0) return false;
+        const page = fs.readFileSync(path.join(er, "ledger.html"), "utf8");
+        const deferredShown = updated.findings.awaiting === 1 && updated.findings.decided === 0 && updated.findings.deferred === 1 && updated.malformed_rows === 3
+          && page.includes("Decision: awaiting decision") && page.includes("Decision: deferred")
+          && page.includes(deferral.item_id) && page.includes("--supersede " + decisionHash(deferral));
+        fs.appendFileSync(file, "\n" + JSON.stringify({ ...deferral, disposition: "rejected", supersedes_sha256: decisionHash(deferral) }));
+        const resolved = runPreview();
+        if (!deferredShown || resolved.status !== 0) return false;
+        const final = JSON.parse(resolved.stdout);
+        return final.findings.awaiting === 1 && final.findings.decided === 1 && final.findings.deferred === 0 && final.malformed_rows === 3;
+      } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    })(),
     narration_names_label_and_governor: spoken.includes('"demo review"') && spoken.includes("governor claude"),
     narration_counts_reviewers_excluding_governor: spoken.includes("1 of 2 reviewers completed"),
     narration_reads_failures_verdicts_findings: spoken.includes("grok timeout") && spoken.includes("1 modify") && spoken.includes("1 warning") && spoken.includes("1 flagged verify first"),
@@ -621,6 +674,10 @@ if (!fs.existsSync(er)) {
 }
 try { requirePrivateEvidence(er); }
 catch (error) { process.stderr.write(`${error.message}\n`); process.exit(1); }
+if (process.argv.includes("--preview-repairs") && process.argv.slice(2).length !== 1) {
+  process.stderr.write("--preview-repairs is read-only and must be used alone.\n");
+  process.exit(2);
+}
 if (process.argv.includes("--rate")) {
   // Print the row, then fall through: the same invocation rebuilds the page so
   // the rating shows under "How the reviews read" straight away.
@@ -629,6 +686,8 @@ if (process.argv.includes("--rate")) {
 }
 
 const integrityWarnings = [];
+const decisionIssues = [];
+const decisionLines = new WeakMap();
 const recordObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const reportErrors = new Map();
 const readJsonl = (file) => {
@@ -638,8 +697,10 @@ const readJsonl = (file) => {
     try {
       const row = JSON.parse(line);
       if (!recordObject(row)) throw new Error("invalid record shape");
+      if (path.basename(file) === "dispositions.jsonl") decisionLines.set(row, index + 1);
       return [row];
     } catch {
+      if (path.basename(file) === "dispositions.jsonl") decisionIssues.push({ line: index + 1, issue: "unreadable JSON object", action: "Inspect the original row against a trusted copy." });
       integrityWarnings.push(`${path.basename(file)} line ${index + 1}: damaged record; retained on disk, not included in totals. Restore from a trusted backup before relying on completion.`);
       return [];
     }
@@ -648,7 +709,25 @@ const readJsonl = (file) => {
 const runs = readJsonl(path.join(er, "review-log.jsonl")).filter((entry) => !entry.event);
 const allDispositionRows = readJsonl(path.join(er, "dispositions.jsonl"));
 const ratingRows = allDispositionRows.filter(isRatingRow);
-const dispositions = allDispositionRows.filter((row) => !isRatingRow(row));
+const hasText = value => typeof value === "string" && !!value.trim();
+const malformedDecisionsByRun = new Map();
+const history = decisionHistory(allDispositionRows.filter(row => !isRatingRow(row)));
+for (const row of history.invalid) {
+  decisionIssues.push({ line: decisionLines.get(row), issue: "invalid deferred decision supersession", action: "Check original row order, decision hash and item bindings; preserve conflicting history." });
+}
+const dispositions = history.current.filter(row => {
+  if (isRatingRow(row)) return false;
+  const missing = ["run_id","reviewer","disposition","suggestion","reason"].filter(field => !hasText(row[field]));
+  if (!missing.length && ["applied","applied-with-modification","rejected","deferred","reviewed"].includes(row.disposition)) return true;
+  if (!malformedDecisionsByRun.has(row.run_id)) malformedDecisionsByRun.set(row.run_id, []);
+  malformedDecisionsByRun.get(row.run_id).push(row);
+  const aliases = { reviewer: "agent", disposition: "decision", suggestion: "item" };
+  const mappings = missing.filter(field => Object.hasOwn(aliases, field) && hasText(row[aliases[field]]))
+    .map(field => ({ from: aliases[field], to: field }));
+  decisionIssues.push({ line: decisionLines.get(row), issue: missing.length ? "missing decision fields" : "unknown disposition", missing, mappings,
+    action: "Confirm the intended run and stable item ID, disposition, reason and evidence before recording a decision." });
+  return false;
+});
 // Index once; per-run lookups below would otherwise rescan every disposition
 // for every run (codex suggestion, rev_20260904131435_mf6w).
 const dispositionsByRun = new Map();
@@ -686,6 +765,52 @@ for (const run of runs) {
   if (typeof sealed === "string" && /^[a-f0-9]{64}$/i.test(sealed) && sealed.toLowerCase() === stored.sha256) continue;
   delete reports[run.run_id];
   reportErrors.set(run.run_id, "Stored report does not match the digest sealed in its run record; its contents are not shown and completion is unverified. Restore the report from a trusted backup. Original bytes were not modified.");
+}
+
+// A prose label is never an identity. Historical rows with only a finding_id
+// may match one unique finding from their named reviewer, but do not earn receipts.
+function findingBacklog(runs, reports, dispositionsByRun, malformedByRun) {
+  const byRun = new Map();
+  let awaiting = 0, deferred = 0, decided = 0, runsAwaiting = 0, unavailable = 0;
+  for (const runId of new Set(runs.map(r => r.run_id))) {
+    const entry = Object.hasOwn(reports, runId) && reports[runId];
+    if (!entry) { unavailable++; continue; }
+    const { report, sha256 } = entry, counts = { awaiting: 0, deferred: 0, decided: 0, items: [] };
+    const byItemId = new Map(), byFindingId = new Map();
+    for (const row of [...(dispositionsByRun.get(runId) ?? []), ...(malformedByRun.get(runId) ?? [])]) {
+      const index = row.item_id === undefined ? byFindingId : byItemId;
+      const key = row.item_id === undefined ? row.finding_id : row.item_id;
+      if (!hasText(key)) continue;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(row);
+    }
+    const legacyIds = new Map();
+    for (const finding of report.findings) legacyIds.set(finding.id, (legacyIds.get(finding.id) ?? 0) + 1);
+    report.findings.forEach((finding, index) => {
+      const id = itemIdentity(sha256, "finding", null, index, finding);
+      const legacy = legacyIds.get(finding.id) === 1 ? byFindingId.get(finding.id) ?? [] : [];
+      const matched = [...(byItemId.get(id) ?? []), ...legacy];
+      const row = matched.length === 1 ? matched[0] : null;
+      const bound = row && (!row.item_id || (row.report_sha256 === sha256 && row.input_sha256 === report.input_sha256 && row.governor === report.governor));
+      const countable = bound && hasText(row.reason) && hasText(row.suggestion) && finding.sources?.includes(row.reviewer)
+        && ["applied","applied-with-modification","rejected","deferred"].includes(row.disposition);
+      if (!countable) counts.awaiting++;
+      else if (row.disposition === "deferred") counts.deferred++;
+      else counts.decided++;
+      const deferredHash = countable && row.disposition === "deferred" && row.item_id === id ? decisionHash(row) : null;
+      counts.items.push({ id, status: countable ? row.disposition : "awaiting decision", deferredHash });
+    });
+    byRun.set(runId, counts);
+    awaiting += counts.awaiting; deferred += counts.deferred; decided += counts.decided;
+    if (counts.awaiting) runsAwaiting++;
+  }
+  return { byRun, awaiting, deferred, decided, runsAwaiting, unavailable };
+}
+const backlog = findingBacklog(runs, reports, dispositionsByRun, malformedDecisionsByRun);
+if (process.argv.includes("--preview-repairs")) {
+  process.stdout.write(JSON.stringify({ mode: "read_only", malformed_rows: decisionIssues.length, issues: decisionIssues.sort((a,b) => a.line - b.line),
+    findings: { decided: backlog.decided, awaiting: backlog.awaiting, deferred: backlog.deferred, runs_awaiting: backlog.runsAwaiting, unavailable_runs: backlog.unavailable } }, null, 2) + "\n");
+  process.exit(0);
 }
 
 const data = {
@@ -764,15 +889,35 @@ ${mediaRuns.map((r) => `<section class="media-run"><h3>${esc(r.run_id)} <span cl
 ${r.refused.length ? `<ul class="dim">${r.refused.map((x) => `<li>${esc(x.rel)} <em>not shown: ${esc(x.why)}</em></li>`).join("")}</ul>` : ""}</section>`).join("")}
 </details>` : "";
 
+// checks.mjs archives each previous final observation by its content hash.
+// Index once for all run cards. Validation still takes place inside the governor.
+const archivedChecks = new Map();
+const verificationDir = path.join(er, "verification");
+if (fs.existsSync(verificationDir) && fs.lstatSync(verificationDir).isDirectory()) {
+  for (const entry of fs.readdirSync(verificationDir, { withFileTypes: true })) {
+    const match = entry.isFile() && /^(rev_[a-zA-Z0-9_]+)\.([0-9a-f]{64})\.json$/.exec(entry.name);
+    if (!match) continue;
+    if (!archivedChecks.has(match[1])) archivedChecks.set(match[1], []);
+    archivedChecks.get(match[1]).push(match[2]);
+  }
+}
 const rows = runs.slice().sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp))).map((run) => {
   const rpt = reports[run.run_id]?.report;
   const evidenceProblem = reportErrors.get(run.run_id) ?? (!rpt && (run.report_sha256 || run.report_path || run.report_schema || run.evidence?.report_sha256)
     ? "Missing sealed report; completion unverified. Restore the referenced report from a trusted backup." : null);
   if (evidenceProblem) integrityWarnings.push(`${run.run_id}: ${evidenceProblem}`);
-  const completion = rpt?.source_snapshot ? inspectCompletion(process.cwd(), run.run_id) : null;
+  const completion = rpt?.source_snapshot ? inspectCompletion(process.cwd(), run.run_id, { archivedFinalChecks: archivedChecks.get(run.run_id) }) : null;
   const completionLine = completion ? `<p class="dim">${completion.complete ? "Local completion evidence validated" : "Governor verification incomplete or stale"} · <span class="mono">${esc(completion.evidence_level)}</span>${completion.complete ? "" : ` · ${esc([...completion.errors, ...completion.unresolved.map(i => i.reason)].join("; "))}`}</p>` : "<p class=\"dim\">Historical record — completion not validated under the current protocol.</p>";
   const runDispositions = dispositionsByRun.get(run.run_id) ?? [];
+  const itemDecision = index => {
+    const item = backlog.byRun.get(run.run_id)?.items[index];
+    if (!item) return "";
+    const bound = run.report_sha256 === reports[run.run_id]?.sha256 && run.input_sha256 === rpt.input_sha256 && rpt.run_id === run.run_id;
+    return `<p class="dim">Decision: ${esc(item.status)}${bound ? ` · item ID <code>${esc(item.id)}</code>` : ""}${bound && item.deferredHash ? ` · resolve with <code>--supersede ${esc(item.deferredHash)}</code>` : ""}</p>`;
+  };
   const subject = run.label ?? "";
+  const reviewerRows = rpt?.reviewers ?? Object.entries(run.reviewer_status ?? {}).map(([agent, status]) => ({ agent, status }));
+  const coverage = coverageSummary(reviewerRows, run.governor, completion?.local_check, backlog.byRun.get(run.run_id)?.awaiting);
   const statuses = Object.entries(run.reviewer_status ?? {}).map(([agent, status]) => `<span class="chip chip-${esc(status)} chip-mono" title="${esc(agent)}: ${esc(status)}">${esc(agent)}</span>`).join(" ");
   // "0 findings" must never masquerade as a clean pass when nothing actually
   // reviewed: a run with zero completed external routes wears an explicit
@@ -783,17 +928,21 @@ const rows = runs.slice().sort((a, b) => String(b.timestamp).localeCompare(Strin
     ? `<span class="chip chip-warn" title="No external reviewer completed — this run produced no verdict, not a clean pass">no verdict — 0/${externalStatuses.length} completed</span>`
     : `<span class="chip chip-neutral">${run.findings_count ?? 0} findings</span>`;
   const successes = rpt ? rpt.reviewers.filter((r) => r.status === "success") : [];
-  const failedLine = rpt && rpt.reviewers.some((r) => r.status !== "success" && r.status !== "self_excluded")
-    ? `<p class="dim">Routes without a review: ${rpt.reviewers.filter((r) => r.status !== "success" && r.status !== "self_excluded").map((r) => `${esc(r.agent)} (${esc(r.status)})`).join(", ")}.</p>` : "";
+  const incomplete = reviewerRows.filter(r => r.status !== "self_excluded" && (r.status !== "success" || r.partial));
+  const failedLine = rpt && incomplete.length
+    ? `<h4>Routes without a full review</h4><ul>${incomplete.map(r => {
+      const advice = recoveryAdvice(r, Array.isArray(rpt.preflight) ? rpt.preflight.find(p => p?.agent === r.agent) : null);
+      return `<li>${esc(r.agent)} (${esc(r.status)}). ${esc(advice.preflight ?? "")} ${esc(advice.step)}: ${esc(advice.action)}</li>`;
+    }).join("")}</ul>` : "";
   const detail = rpt ? `<details><summary>${successes.length ? `full transcript · ${rpt.findings.length} finding${rpt.findings.length === 1 ? "" : "s"}` : "run record · no completed reviews"} · report sha256 <code class="hash">${esc(reports[run.run_id].sha256.slice(0, 12))}…</code></summary>
     ${failedLine}
     ${completionLine}
     ${successes.map((r) => `<div class="rev"><b>${esc(r.agent)}</b> <span class="dim">${esc(HARNESS[r.agent] ?? "")}${r.persona ? ` · persona: ${esc(r.persona)}` : ""}${r.duration_ms ? ` · <span class="mono">${(r.duration_ms / 1000).toFixed(1)}s</span>` : ""}</span><span class="chip chip-${esc(r.verdict)}">${esc(r.verdict)}</span>${r.confidence != null ? ` <span class="dim mono">conf ${r.confidence}</span>` : ""}<p>${esc(r.summary ?? "(verdict without prose — see suggestions)")}</p>${r.suggested_improvements?.length ? `<ul>${r.suggested_improvements.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>` : ""}</div>`).join("")}
-    ${rpt.findings.length ? `<h4>Findings — claims awaiting reproduction</h4>${rpt.findings.map((f) => `<div class="find f-${esc(f.severity)}"><b>${esc(f.severity)}</b> <span class="id">${esc(f.id)}</span> <span class="dim">by ${esc((f.sources ?? []).join(", "))}${f.verify_first ? " · verify first" : ""}</span><p>${esc(f.issue)}</p></div>`).join("")}` : ""}
+    ${rpt.findings.length ? `<h4>Findings</h4>${rpt.findings.map((f, index) => `<div class="find f-${esc(f.severity)}"><b>${esc(f.severity)}</b> <span class="id">${esc(f.id)}</span> <span class="dim">by ${esc((f.sources ?? []).join(", "))}${f.verify_first ? " · verify first" : ""}</span><p>${esc(f.issue)}</p>${itemDecision(index)}</div>`).join("")}` : ""}
     ${runDispositions.length ? `<h4>Your dispositions</h4><table class="momm-table"><tr><th>reviewer</th><th>suggestion</th><th>disposition</th><th>reason</th></tr>${runDispositions.map((d) => `<tr><td>${esc(d.reviewer)}</td><td class="prose">${esc(d.suggestion)}</td><td><span class="chip chip-${esc(d.disposition)}">${esc(d.disposition)}</span></td><td class="prose">${esc(d.reason)}${d.evidence ? `<br><span class="dim">evidence: ${esc(d.evidence)}</span>` : ""}</td></tr>`).join("")}</table>` : ""}
   </details>` : evidenceProblem ? `<p class="chip chip-warn">Evidence integrity warning: ${esc(evidenceProblem)}</p>` : `<span class="dim">summary-only record (predates sealed reports)</span>`;
   const narration = narrationFor(run, rpt, runDispositions);
-  return `<article class="run"><header><b>${esc(subject || run.run_id)}</b><span class="meta">${esc(new Date(run.timestamp).toLocaleString())} · gov ${esc(run.governor)}${subject ? ` · ${esc(run.run_id)}` : ""}</span>${outcomeBadge}<button class="speak" type="button" data-narration="${esc(narration)}" aria-pressed="false" title="Read this run's summary aloud (local browser speech)">🔊 Read aloud</button></header><div class="chips">${statuses}</div>${detail}</article>`;
+  return `<article class="run"><header><b>${esc(subject || run.run_id)}</b><span class="meta">${esc(new Date(run.timestamp).toLocaleString())} · gov ${esc(run.governor)}${subject ? ` · ${esc(run.run_id)}` : ""}</span>${outcomeBadge}<button class="speak" type="button" data-narration="${esc(narration)}" aria-pressed="false" title="Read this run's summary aloud (local browser speech)">🔊 Read aloud</button></header><p>${esc(coverage.headline)}</p>${coverage.disagreement ? `<p class="chip chip-warn">${esc(coverage.disagreement)}</p>` : ""}<div class="chips">${statuses}</div>${detail}</article>`;
 }).join("\n");
 
 // Track record rollup: the same triage math as the dispatcher's --stats,
@@ -887,6 +1036,8 @@ h4{margin:18px 0 4px;color:var(--accent);font:800 10px/1.4 var(--font-sans);lett
 <main id="top">
 <h1>Private ledger<span class="count">${runs.length} runs · ${Object.keys(reports).length} sealed reports · ${dispositions.length} dispositions</span></h1>
 <p class="note">${esc(data.private_note)}</p>
+<p><strong>${backlog.awaiting} findings awaiting decisions across ${backlog.runsAwaiting} runs</strong> · ${backlog.deferred} deferred · ${backlog.decided} with recorded decisions · ${decisionIssues.length} malformed decision rows${backlog.unavailable ? ` · ${backlog.unavailable} runs with unavailable reports` : ""}.</p>
+${decisionIssues.length ? `<p class="note">Preview historical rows and proposed field mappings with <code>${esc(LEDGER_CMD)} --preview-repairs</code>. The preview preserves original bytes.</p>` : ""}
 <p class="note-meta">${esc(data.projects[0].root)} · generated ${esc(data.generated)} · rebuild: <code>${esc(LEDGER_CMD)}</code></p>
 ${integrityWarnings.length ? `<section role="alert"><h2>Evidence integrity warning</h2><p>This snapshot contains missing or damaged evidence. Intact history is shown below; do not treat this page as a completion certificate.</p><ul>${integrityWarnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></section>` : ""}
 ${mediaPanel}

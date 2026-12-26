@@ -46,7 +46,8 @@ const lookAlike = (value) => value
 // an exact excerpt of the old or the new file, which the diff fully determines, so it counts. Each hunk
 // gives its old side (context and removed lines) and its new side (context and added lines); hunks are
 // kept apart by a NUL line, so no quote spans two, and no quote can mix removed and added lines. Only
-// text with a unified-diff hunk header is read this way; the comparison is exact.
+// text with a unified-diff hunk header is read this way. 1.18.2: a side compares like any other text,
+// so look-alikes and whitespace runs are set aside here too (NUL is not whitespace: hunks stay apart).
 const HUNK = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/;
 function diffSides(artifact) {
   const lines = artifact.replaceAll("\r\n", "\n").split("\n");
@@ -66,8 +67,13 @@ function diffSides(artifact) {
   flush();
   return sides.map(side => side.join("\n\u0000\n"));
 }
-const oneSideQuoted = (quote, sides) => Boolean(sides) && !quote.includes("\u0000")
-  && sides.some(side => side.includes(quote.replaceAll("\r\n", "\n")));
+function oneSideQuoted(quote, sides) {
+  if (!sides || quote.includes("\u0000")) return false;
+  const exact = quote.replaceAll("\r\n", "\n");
+  if (sides.some(side => side.includes(exact))) return true;
+  const comparable = lookAlike(quote);
+  return Boolean(comparable) && (sides.comparable ??= sides.map(lookAlike)).some(side => side.includes(comparable));
+}
 /**
  * The reviewed_scope quote rule on its own (1.17 B5 reuses it for a second look): 1 to 12 entries,
  * each quoting the supplied artifact exactly (typographic look-alikes and whitespace runs aside) with
@@ -85,17 +91,22 @@ export function scopeProblem(scope, artifact, { attachments = [] } = {}) {
   const sent = new Map((Array.isArray(attachments) ? attachments : [])
     .filter(a => typeof a?.sha256 === "string" && /^[a-f0-9]{64}$/.test(a.sha256)).map(a => [a.sha256, a]));
   let quotes = 0;
-  for (const s of scope) {
+  for (const [index, s] of scope.entries()) {
     if (s && typeof s === "object" && Object.hasOwn(s, "attachment_sha256")) {
       const problem = observationProblem(s, sent);
       if (problem) return problem;
       continue;
     }
     quotes += 1;
-    if (!text(s?.quote, 500) || !text(s?.assessment, 1000)
-      || !(artifact.includes(s.quote) || quotedArtifact.includes(s.quote.replaceAll('\r\n', '\n'))
+    const problems = [];
+    if (!text(s?.quote, 500)) problems.push("quote must be nonblank text of at most 500 characters");
+    else if (!(artifact.includes(s.quote) || quotedArtifact.includes(s.quote.replaceAll('\r\n', '\n'))
         || (lookAlike(s.quote) && (comparableArtifact ??= lookAlike(artifact)).includes(lookAlike(s.quote)))
-        || oneSideQuoted(s.quote, sides === undefined ? (sides = diffSides(artifact)) : sides))) return "reviewed_scope must quote the supplied artifact exactly (typographic look-alikes and whitespace runs aside) and assess it";
+        || oneSideQuoted(s.quote, sides === undefined ? (sides = diffSides(artifact)) : sides))) {
+      problems.push("must quote the supplied artifact exactly (typographic look-alikes and whitespace runs aside)");
+    }
+    if (!text(s?.assessment, 1000)) problems.push("assessment must be nonblank text of at most 1000 characters");
+    if (problems.length) return `reviewed_scope[${index}]: ${problems.join("; ")}`;
   }
   // Observations are unverifiable: while there is text, the review must still quote it.
   if (!quotes) return "reviewed_scope must quote the supplied text artifact at least once; attachment observations alone cannot anchor the review";

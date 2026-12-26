@@ -870,7 +870,9 @@ async function runTest(provider, notify = true, destination = {}) {
     render();
     try {
       const job = await api("/api/test", { method: "POST", signal: AbortSignal.timeout(20000), body: JSON.stringify({ provider, governor: governorSelect.value, ...destination }) });
-      const deadline = Date.now() + TEST_DEADLINE_MS;
+      const waitMs = Number.isSafeInteger(job.timeout_ms) && job.timeout_ms <= 3_660_000
+        ? Math.max(TEST_DEADLINE_MS, job.timeout_ms + 60_000) : TEST_DEADLINE_MS;
+      const deadline = Date.now() + waitMs;
       // Sequential polling: the next request goes out only after the previous
       // one answered, so a slow answer can neither overlap the next poll nor
       // land after the job settled. The deadline ends a job the server never
@@ -892,7 +894,7 @@ async function runTest(provider, notify = true, destination = {}) {
           return value;
         }
         if (Date.now() >= deadline) {
-          return settle({ status: "failed", error: "timeout", result: { route_status: "timeout", detail: `No result after ${Math.round(TEST_DEADLINE_MS / 60_000)} minutes. The check may still be finishing on this computer; retry once it has settled.` } }, `${providerLabel(provider)}: the check timed out.`);
+          return settle({ status: "failed", error: "timeout", result: { route_status: "timeout", detail: `No result after ${Math.round(waitMs / 60_000)} minutes. The check may still be finishing on this computer; retry once it has settled.` } }, `${providerLabel(provider)}: the check timed out.`);
         }
       }
       return { status: "cancelled" };

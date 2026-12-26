@@ -20,7 +20,7 @@ async function test(name, fn) {
 }
 // vm-context values carry foreign prototypes, so structural checks compare JSON.
 const same=(actual,expected,message)=>assert.equal(JSON.stringify(actual),JSON.stringify(expected),message);
-async function report(grok = {code:0,stdout:'{}'}) {
+async function report(grok = {code:0,stdout:'{}'}, grokPath = 'grok') {
   const calls = [];
   const context = vm.createContext({
     Date, process, maintenanceCache:null, localVersionsFile:'versions.json', publishedVersionsUrl:'manifest', skillsRoot:'.',
@@ -29,7 +29,7 @@ async function report(grok = {code:0,stdout:'{}'}) {
     providers:Object.fromEntries(['codex','claude','gemini','antigravity','copilot','grok'].map(a=>[a,{}])),
     safeDetail:s=>String(s || ''),
     readiness:async governor => { calls.push(governor); return {routes:['codex','claude','gemini','antigravity','copilot','grok'].map(agent=>agent===governor?{agent,role:'governor'}:{agent,version:'1.0.0',installed:true,ready:false})}; },
-    runCommand:async(cmd,args)=>cmd==='grok'?grok:{code:0,stdout:args.includes('status')?'':'1.0.0'},
+    resolveCommand:()=>grokPath, runCommand:async(cmd,args)=>cmd===grokPath?grok:{code:0,stdout:args.includes('status')?'':'1.0.0'},
     detectInstallation:()=>({kind:'native',path:null}),
     actionCommand:()=>null,
   });
@@ -37,6 +37,10 @@ async function report(grok = {code:0,stdout:'{}'}) {
   return {value:await context.core.maintenanceReport('codex'),calls,compare:context.core.compareVersions};
 }
 await test('inventory includes the controller version without self review',async()=>{const r=await report();assert.equal(r.value.cli_updates.length,6);assert.equal(r.value.cli_updates.find(x=>x.agent==='codex').current,'1.0.0');assert(r.calls.includes('other'));});
+await test('Grok maintenance works with a resolved executable outside PATH',async()=>{
+  const r=await report({code:0,stdout:'{"latestVersion":"1.0.0","updateAvailable":false}'},'C:/fixture/.grok/bin/grok.exe');
+  assert.equal(r.value.cli_updates.find(x=>x.agent==='grok').status,'current');
+});
 for (const [name,result] of Object.entries({empty:{code:0,stdout:'{}'},exit_failure:{code:1,stdout:'{"latestVersion":"1.0.0","updateAvailable":false}'},malformed:{code:0,stdout:'not json'},missing_boolean:{code:0,stdout:'{"latestVersion":"1.0.0"}'},timeout:{code:null,timedOut:true,stdout:'{}'}})) {
   await test(`Grok ${name} never reports current`,async()=>{const r=await report(result);assert.equal(r.value.cli_updates.find(x=>x.agent==='grok').status,'unknown');});
 }
@@ -48,7 +52,7 @@ await test('an unreported route is unknown, a reported absence is missing, and t
     fs:{readFileSync:()=>'{"momm":"1.15.0"}',existsSync:()=>true},path:{join:(...p)=>p.join('/')},os:{platform:()=>process.platform,release:()=>'',arch:()=>''},
     providers:Object.fromEntries(['codex','claude','gemini','antigravity','copilot','grok'].map(a=>[a,{}])),safeDetail:s=>String(s||''),
     readiness:async()=>({routes:[{agent:'codex',version:'1.0.0',installed:true,ready:true},{agent:'claude',installed:false,ready:false},{agent:'gemini',installed:null,version:null,version_status:'timeout',ready:false}]}),
-    runCommand:async(cmd,args)=>({code:0,stdout:args.includes('status')?'':'1.0.0'}),detectInstallation:()=>({kind:'native',path:null}),actionCommand:()=>null});
+    resolveCommand:()=> 'grok',runCommand:async(cmd,args)=>({code:0,stdout:args.includes('status')?'':'1.0.0'}),detectInstallation:()=>({kind:'native',path:null}),actionCommand:()=>null});
   vm.runInContext(source.slice(start,end)+'\nfetchJson=async()=>({version:"1.0.0"}); this.run=maintenanceReport;',context);
   const rows=Object.fromEntries((await context.run('other')).cli_updates.map(row=>[row.agent,row]));
   assert.equal(rows.claude.installed,false);assert.equal(rows.claude.status,'missing');

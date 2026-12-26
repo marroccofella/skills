@@ -19,6 +19,7 @@ const GIT = resolveGitForTest(path.resolve(path.dirname(fileURLToPath(import.met
 import { PEER_CONTRACT, reviewProblem } from "./review-contract.mjs";
 import * as reviewAnswer from "./review-answer.mjs";
 import { evidenceLocation } from "./evidence-location.mjs";
+import { decisionHash, decisionHistory } from "./decision-history.mjs";
 import {privateTestFixture} from './private-test-fixture.mjs';
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(scripts, "multi-review.mjs"), "utf8");
@@ -28,7 +29,7 @@ const core = vm.runInNewContext(source.slice(source.indexOf("function extractJso
   + "\n({unwrapReviewPayload,normalizeReview,rationalize,buildOutstanding})", {
     PEER_CONTRACT, VALID_VERDICTS: new Set(["ACCEPT", "MODIFY", "REJECT"]), VALID_SEVERITIES: new Set(["CRITICAL", "WARNING", "NITPICK"]), fs, os, path, evidenceLocation, process,
     // 1.17.1 S1/S2: the adapters read an answer through review-answer.mjs; the real functions.
-    ...reviewAnswer,
+    ...reviewAnswer, decisionHistory,
   });
 const passed = [];
 const test = (name, fn) => { fn(); passed.push(name); };
@@ -356,6 +357,80 @@ try {
   test("same regression passes after governor-authored fix", () => assert.equal(after.status, 0));
   write("evidence/after.txt", after.stdout + after.stderr);
   write("evidence/after.json", observation(defect.item_id, "after", "evidence/after.txt", after.status, "2026-01-01T00:00:01Z"));
+  test("decision command checks real evidence before final verification, is idempotent, and preserves conflicting history", () => {
+    const args = [path.join(scripts, "governor.mjs"), "--run", report.run_id, "--decide", defect.item_id,
+      "--disposition", "applied", "--reviewer", "claude", "--reason", "Regression reproduced and fixed.", "--change-kind", "behavior",
+      "--reproduction", "evidence/before.json", "--verification", "evidence/after.json"];
+    const file = path.join(fixture, ".ensemble_reviews", "dispositions.jsonl");
+    const invalid = run([...args.slice(0,-1), "evidence/before.json"]);
+    assert.equal(invalid.status, 4);
+    assert.match(invalid.stderr, /check observation/);
+    const original = '{"kind":"review_rating","run_id":"rev_old","rating":4}';
+    write(".ensemble_reviews/dispositions.jsonl", original);
+    const first = run(args);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(JSON.parse(first.stdout).status, "recorded");
+    const bytes = fs.readFileSync(file, "utf8");
+    assert(bytes.startsWith(original + "\n"));
+    const row = JSON.parse(bytes.trimEnd().split("\n")[1]);
+    assert.equal(row.report_sha256, sealed.sha256);
+    assert.equal(row.finding_id, defect.content.id);
+    assert.deepEqual(row.verification, ref("evidence/after.json"));
+    const second = run(args);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(JSON.parse(second.stdout).status, "already_recorded");
+    const conflict = run(args.map(arg => arg === row.reason ? "Different decision" : arg));
+    assert.equal(conflict.status, 4);
+    assert.match(conflict.stderr, /conflicting decision/);
+    assert.equal(fs.readFileSync(file, "utf8"), bytes);
+    assert(!inspectCompletion(fixture, report.run_id).complete);
+    const suggestion = pending.items.find(item => item.kind === "suggestion");
+    const defer = run([args[0], "--run", report.run_id, "--decide", suggestion.item_id, "--disposition", "deferred", "--reason", "Needs a maintainer decision."]);
+    assert.equal(defer.status, 0, defer.stderr);
+    assert.equal(JSON.parse(defer.stdout).disposition, "deferred");
+    const token = JSON.parse(defer.stdout).decision_sha256;
+    const deferredBytes = fs.readFileSync(file, "utf8");
+    const finish = [args[0], "--run", report.run_id, "--decide", suggestion.item_id, "--disposition", "rejected", "--reason", "Scope decision resolved."];
+    const stale = run([...finish, "--supersede", "e".repeat(64)]);
+    assert.equal(stale.status, 4);
+    assert.equal(fs.readFileSync(file, "utf8"), deferredBytes);
+    const resolved = run([...finish, "--supersede", token]);
+    assert.equal(resolved.status, 0, resolved.stderr);
+    const resolvedBytes = fs.readFileSync(file, "utf8");
+    assert(resolvedBytes.startsWith(deferredBytes));
+    const repeated = run([...finish, "--supersede", token]);
+    assert.equal(repeated.status, 0, repeated.stderr);
+    assert.equal(JSON.parse(repeated.stdout).status, "already_recorded");
+    assert.equal(fs.readFileSync(file, "utf8"), resolvedBytes);
+    assert.equal(core.buildOutstanding(findings, responses, report.run_id, fixture).dispositions_logged_for_this_run, 2);
+    const unsafe = run([args[0], "--run", report.run_id, "--decide", "0".repeat(64), "--disposition", "deferred", "--reason", "Unknown item"]);
+    assert.equal(unsafe.status, 4);
+    assert.match(unsafe.stderr, /unknown item/);
+    const lock = path.join(fixture, ".ensemble_reviews", "dispositions.lock");
+    fs.mkdirSync(lock, { mode: 0o700 }); // as the real writer makes it: POSIX refuses evidence folders others can read
+    try {
+      const blocked = run(args);
+      assert.equal(blocked.status, 4);
+      assert.match(blocked.stderr, /writer lock held/);
+      assert(fs.existsSync(lock));
+    } finally { fs.rmdirSync(lock); }
+  });
+  test("a sealed review without a source snapshot still supports identified deferrals and cannot complete", () => {
+    const stdinRun = "rev_stdin_decision", reportPath = `.ensemble_reviews/reports/${stdinRun}.json`;
+    const log = path.join(fixture, ".ensemble_reviews", "review-log.jsonl"), original = fs.readFileSync(log);
+    write(reportPath, { ...report, run_id: stdinRun, source_snapshot: { complete: false, files: [] } });
+    fs.appendFileSync(log, JSON.stringify({ run_id: stdinRun, report_path: reportPath, report_sha256: ref(reportPath).sha256, input_sha256: report.input_sha256 }) + "\n");
+    try {
+      const listed = inspectCompletion(fixture, stdinRun);
+      assert.equal(listed.complete, false);
+      assert(listed.errors.some(error => /source snapshot missing/.test(error)));
+      const item = listed.items.find(item => item.kind === "finding");
+      const result = run([path.join(scripts, "governor.mjs"), "--run", stdinRun, "--decide", item.item_id,
+        "--disposition", "deferred", "--reviewer", "claude", "--reason", "Need reviewed source bytes."]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(inspectCompletion(fixture, stdinRun).complete, false);
+    } finally { fs.writeFileSync(log, original); }
+  });
   write(`.ensemble_reviews/verification/${report.run_id}.json`, observation("run", "final", "evidence/after.txt", after.status, "2026-01-01T00:00:02Z"));
   let rows = pending.items.map(i => ({ run_id: report.run_id, governor: "codex", reviewer: i.reviewer ?? "claude", item_id: i.item_id, report_sha256: sealed.sha256, input_sha256: report.input_sha256,
     suggestion: i.kind === "finding" ? i.content.issue : i.content,
@@ -369,6 +444,20 @@ try {
   // B2: the governor may re-type (or re-grade) a claim only in its decision row, recorded against the report's value.
   const onFinding = change => rows.map(r => r.finding_id ? { ...r, ...change } : r);
   const withRows = (value, fn) => { decisions(value); try { return fn(healthy()); } finally { decisions(rows); } };
+  test("a hash-bound resolution closes a deferral; forks, dangling and reversed revisions fail", () => {
+    const i = rows.findIndex(row => row.disposition === "rejected");
+    const previous = { ...rows[i], disposition: "deferred", reason: "Waiting for investigation." };
+    const final = { ...rows[i], supersedes_sha256: decisionHash(previous) };
+    const others = rows.filter((_, index) => i !== index);
+    withRows([...others, previous, final], result => assert.equal(result.complete, true, JSON.stringify(result.errors)));
+    for (const invalid of [[final], [final, previous], [previous, final, final], [previous, { ...final, reviewer: "another" }]]) {
+      assert.equal(decisionHistory(invalid).current.length, 0);
+      withRows([...others, ...invalid], result => {
+        assert.equal(result.complete, false);
+        assert(result.errors.some(error => /supersession/.test(error)));
+      });
+    }
+  });
   test("B2: the report keeps the merged claim type and a WARNING IDEA still awaits reproduction", () => {
     assert.equal(report.findings[0].claim_type, "IDEA");
     assert.equal(report.outstanding.material_findings_awaiting_reproduction, 1);
@@ -656,6 +745,20 @@ try {
     const final = { ...observation("run", "final", "evidence/after.txt", 0, "2026-01-01T00:00:03Z"), run_id: clean.run_id, report_sha256: sha, input_sha256: clean.input_sha256 };
     write(`.ensemble_reviews/verification/${clean.run_id}.json`, final);
     assert.equal(inspectCompletion(fixture, clean.run_id).complete, true);
+    assert.deepEqual(inspectCompletion(fixture, clean.run_id).local_check, {status:'passed',same_reviewed_source:true});
+    const archived = { ...final, exit_code:1, command_label: final.command_label + ' --second-check' };
+    const archivedBytes = JSON.stringify(archived);
+    const archiveHash = digest(archivedBytes);
+    write(`.ensemble_reviews/verification/${clean.run_id}.${archiveHash}.json`, archivedBytes);
+    const counted = inspectCompletion(fixture, clean.run_id, {archivedFinalChecks:[archiveHash]}).local_check;
+    assert.deepEqual(counted, {status:'failed',same_reviewed_source:true,passed:1,total:2});
+    write(`.ensemble_reviews/verification/${clean.run_id}.json`, {...final, exit_code:1});
+    const failedCheck = inspectCompletion(fixture, clean.run_id);
+    assert.equal(failedCheck.complete, false);
+    assert.deepEqual(failedCheck.local_check, {status:'failed',same_reviewed_source:true});
+    write(`.ensemble_reviews/verification/${clean.run_id}.json`, {...final, input_sha256:'0'.repeat(64)});
+    assert.equal(inspectCompletion(fixture, clean.run_id).local_check.status, 'unverified');
+    write(`.ensemble_reviews/verification/${clean.run_id}.json`, final);
     write("mean.cjs", buggy); assert.equal(inspectCompletion(fixture, clean.run_id).complete, false); write("mean.cjs", good);
     write(".ensemble_reviews/review-log.jsonl", originalLog);
   });

@@ -13,6 +13,7 @@ import { update, dailyCheck, updateCheckDisabled, provenance, parse as parseUpda
 import { CLAIM_TYPES, PEER_CONTRACT, reviewProblem, quotationDiagnostics } from "./review-contract.mjs";
 import {REVIEW_JSON_SCHEMA} from './review-contract-schema.mjs';
 import { captureSourceSnapshot, RANGE_DIFF_FLAGS } from "./governor.mjs";
+import { decisionHash, decisionHistory } from "./decision-history.mjs";
 import { inventory as installationsInventory } from "./installations.mjs";
 import { createProcessScope, executableOutside, pathEntryOutside, windowsReviewerInstallDirs } from "./process-scope.mjs";
 import { parseUsage, inputEstimate, rollupUsage } from "./usage.mjs";
@@ -21,7 +22,7 @@ import { attemptRecord, startAttempt, persistAttempt, attemptTotals } from "./at
 import { ARTIFACT_DELIMITER, resolveGuidance, assemblePrompt, guidanceReportFields, writeGuidanceSidecar, trustProject, validateGuidance } from "./guidance.mjs";
 import { splitDiff, headerOnlyQuote } from "./split.mjs";
 import { createScheduler } from "./scheduler.mjs";
-import { BUILT_IN_ROUTES, BUMBLER_CLIENT, BUMBLER_GUIDANCE, sampleTargetId, bumblerAnswer, bumblerReadiness, bumblerRest, loadBumblers } from "./bumbler-route.mjs";
+import { BUILT_IN_ROUTES, BUMBLER_CLIENT, BUMBLER_GUIDANCE, AFTER_CHANGE_RULE, afterChangeView, sampleTargetId, bumblerAnswer, bumblerReadiness, bumblerRest, loadBumblers } from "./bumbler-route.mjs";
 import { ROLE_NAMES, loadRole, loadAllRoles, roleBrief, roleSection, roleGuidanceLayer, staleBriefNotices } from "./roles.mjs";
 import { ATTEMPT_BUDGET, COVERABLE_STATUSES, MODEL_FAMILIES, runPieceCovers, coverSection, coverReportRow, pieceCoverSummary } from "./cover.mjs";
 import { runSecondLook } from "./second-look.mjs";
@@ -29,7 +30,7 @@ import { createUpdateClock, maybeUpdateNotice } from "./update-clock.mjs";
 import { preparePrivateEvidence, requirePrivateEvidence, createEvidenceWorkspace, requirePrivateScratch, inspectEvidencePermissions, protectEvidence, evidenceRemediation } from "./evidence-permissions.mjs";
 import { evidenceLocation, evidenceDir, recordEvidenceProject, takeEvidenceHomeOption, evidenceRefusal, EVIDENCE_FOLDER } from "./evidence-location.mjs";
 import { knownIncompatibility, settleCompatibility, rememberedNotice } from "./compatibility.mjs";
-import { repeatedStatusNotices, diffInputNotice } from "./run-notices.mjs";
+import { repeatedStatusNotices, diffInputNotice, coverageSummary, recoveryAdvice } from "./run-notices.mjs";
 import {applyReviewerSettings,assertReviewerSelection} from './reviewer-selection.mjs';
 import {runNativeBumbleStage} from './bumble-native.mjs';
 
@@ -44,7 +45,7 @@ if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath
 const processScope = createProcessScope();
 processScope.installSignalHandlers();
 
-const MOMM_VERSION = "1.18.1";
+const MOMM_VERSION = "1.18.2";
 const REPORT_SCHEMA = "momm-report/1";
 const VERSIONS_URL = "https://raw.githubusercontent.com/marroccofella/skills/main/versions.json";
 
@@ -624,10 +625,10 @@ function computeTrackRecord(jsonlText) {
   const record = Object.create(null);
   const unattributed = { applied: 0, rejected: 0, deferred: 0, other: 0 };
   const bucketOf = (d) => (d.startsWith("applied") ? "applied" : d === "rejected" ? "rejected" : d === "deferred" ? "deferred" : "other");
-  for (const line of String(jsonlText || "").split("\n")) {
-    if (!line.trim()) continue;
-    let entry;
-    try { entry = JSON.parse(line); } catch { continue; }
+  const rows = String(jsonlText || "").split("\n").flatMap(line => {
+    try { const row = JSON.parse(line); return row && typeof row === "object" ? [row] : []; } catch { return []; }
+  });
+  for (const entry of decisionHistory(rows).current) {
     if (typeof entry.disposition !== "string") continue;
     const agent = String(entry.reviewer || "").toLowerCase();
     const bucket = bucketOf(entry.disposition);
@@ -1313,11 +1314,12 @@ function copilotReviewPayload(stdout) {
   const invalid = detail => ({ payload: null, status: "invalid_output", detail: `Copilot machine output refused: ${detail}` });
   const failed = () => ({ payload: null, status: "error", detail: "Copilot returned a terminal failure event; no earlier answer was accepted." });
   // Copilot 1.0.112 can emit these session metadata events before a review response.
-  const known = new Set(["session.start", "session.skills_loaded", "session.model_change",
+  const known = new Set(["session.start", "session.skills_loaded", "session.model_change", "session.custom_agents_updated",
     "instruction.update", "session.info", "session.auto_mode_resolved", "session.mcp_servers_loaded", "session.tools_updated",
     "user.message", "assistant.turn_start", "model.call_start", "model.call_finished", "assistant.message",
     "tool.execution_start", "tool.execution_complete", "assistant.turn_end", "assistant.reasoning",
-    "session.usage_checkpoint", "assistant.idle", "result", "session.warning", "model.call_final_result"]);
+    "session.usage_checkpoint", "assistant.idle", "result", "session.warning", "model.call_final_result",
+    "session.managed_settings_resolved"]);
   let events;
   try {
     events = String(stdout).split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
@@ -1326,6 +1328,8 @@ function copilotReviewPayload(stdout) {
     return invalid("expected JSONL event objects");
   }
   if (events.some(e => e.type === "session.error" || e.type === "session.abort" || e.is_error === true || e.error
+    || (e.type === "session.custom_agents_updated" && Object.hasOwn(e.data ?? {}, "errors")
+      && (!Array.isArray(e.data.errors) || e.data.errors.length > 0))
     || (e.type === "result" && Number.isInteger(e.exitCode) && e.exitCode !== 0))) return failed();
   const unknown = [...new Set(events.map(e => e.type).filter(type => !known.has(type)))];
   if (unknown.length) {
@@ -1335,12 +1339,17 @@ function copilotReviewPayload(stdout) {
     return invalid(`unrecognized event type (${named}); verify this CLI's output contract`);
   }
   if (events.some(e => e.type === "model.call_final_result" && e.data?.result !== "success")) return invalid("a model call did not report success");
+  // Copilot 1.0.129 (synthetic capture, 23 December 2026) reports which organisation settings apply. When it
+  // could not work them out it fails closed, and so does MOMM.
+  if (events.some(e => e.type === "session.managed_settings_resolved"
+    && (e.data?.failClosed !== false || (e.data.permissionsContext && e.data.permissionsContext.failClosed !== false)))) return invalid("its managed settings could not be resolved");
   if (events.filter(e => e.type === "result").length !== 1 || events.at(-1).type !== "result" || events.at(-1).exitCode !== 0) {
     return invalid("a single final result with numeric exitCode 0 is required");
   }
   let turn = null, answer = null, completed = false;
   for (const e of events.slice(0, -1)) {
-    if (e.type === "user.message") { turn = null; answer = null; completed = false; }
+    // A changed instruction requires a fresh completed turn. Do not interpret or log its body.
+    if (e.type === "user.message" || e.type === "instruction.update") { turn = null; answer = null; completed = false; }
     if (e.type === "assistant.turn_start") { turn = e.data?.turnId; answer = null; completed = false; }
     if (e.type === "assistant.message") { answer = e.data; completed = false; }
     if (e.type === "assistant.turn_end") {
@@ -1507,6 +1516,9 @@ function scratchAccessRoutes(results) {
 }
 
 function classifyFailure(result, agent = null, sent = "") {
+  if (Number.isInteger(result.code) && (result.code >>> 0) === 0xc0e90002 && process.platform === "win32") {
+    return { status: "error", detail: "Windows code integrity blocked the launcher" };
+  }
   if (result.error?.code === "MOMM_UNSUPPORTED_LAUNCHER") return { status: "unsupported", detail: result.error.message };
   // 1.17 A1: a CLI found only inside the reviewed project says so rather than a bare "not found".
   if (result.error?.code === "ENOENT") return { status: "missing", detail: result.error.momm_not_installed ? String(result.error.message).slice(0, 300) : "command not found" };
@@ -1847,9 +1859,11 @@ async function dispatchReviewer(agent, artifact, options, settings) {
     command = process.execPath;
     // The client learns the run's deadline (fixed below, once) and whether it may wait on a busy server.
     args = [BUMBLER_CLIENT, bumbler.base_url, bumbler.model, String(bumbler.max_tokens), "", bumbler.wait_when_busy !== false && options.noRetry !== true ? "1" : "0"];
-    const prompt = assemblePrompt(`${contract}${BUMBLER_GUIDANCE}`, [bumbler.guidance ? `## This Bumbler's own guidance, from its owner\n${sanitizeText(bumbler.guidance).value}` : "", options.guidanceRoutes?.[agent] ?? ""].filter(Boolean).join("\n\n"), artifact), boundary = prompt.indexOf(`\n\n${ARTIFACT_DELIMITER}`);
+    // Only a review gets the after-change view. Second looks refuse Bumblers today; one would have its own contract.
+    const after = options.replyContract ? null : afterChangeView(artifact);
+    const prompt = assemblePrompt(`${contract}${BUMBLER_GUIDANCE}${after ? AFTER_CHANGE_RULE : ""}`, [bumbler.guidance ? `## This Bumbler's own guidance, from its owner\n${sanitizeText(bumbler.guidance).value}` : "", options.guidanceRoutes?.[agent] ?? ""].filter(Boolean).join("\n\n"), artifact), boundary = prompt.indexOf(`\n\n${ARTIFACT_DELIMITER}`);
     // The rules go in the system role, the untrusted artifact stays in the user message.
-    input = JSON.stringify({ system: prompt.slice(0, boundary), user: prompt.slice(boundary + 2) });
+    input = JSON.stringify({ system: prompt.slice(0, boundary), user: prompt.slice(boundary + 2) + (after ?? "") });
   } else {
     return { agent, status: "unsupported", detail: "no reviewed adapter exists" };
   }
@@ -2216,10 +2230,12 @@ function buildOutstanding(findings, results, runId, cwd, minSuccess = 1, complet
     const location = evidenceLocation({ cwd, env: process.env });
     evidenceHome = location.home !== null;
     const text = fs.readFileSync(path.join(location.dir, "dispositions.jsonl"), "utf8");
+    const matching = [];
     for (const line of text.split("\n")) {
       if (!line.trim()) continue;
-      try { if (JSON.parse(line).run_id === runId) logged += 1; } catch {}
+      try { const row = JSON.parse(line); if (row?.run_id === runId && typeof row.disposition === "string") matching.push(row); } catch {}
     }
+    logged = matching.length ? decisionHistory(matching).current.length : 0;
   } catch {}
   const material = findings.filter((f) => f.severity === "CRITICAL" || f.severity === "WARNING").length;
   const actions = [];
@@ -2235,7 +2251,7 @@ function buildOutstanding(findings, results, runId, cwd, minSuccess = 1, complet
   if (!quorumMet) actions.push(`Review quorum not met for the full reviewed scope (minimum ${required} per piece). Do not declare the review finished; inspect the quorum block and resolve the missing coverage.`);
   if (material) actions.push(`Reproduce each of the ${material} CRITICAL/WARNING finding(s) with a failing test before authoring any fix.`);
   if (total) actions.push(`Triage all ${total} suggested_improvements — apply-and-verify or reject with a reason. None may be silently dropped.`);
-  if (total || material) actions.push(`Append one JSONL line per ruling to ${evidenceHome ? "dispositions.jsonl in this project's evidence folder under MOMM_EVIDENCE_HOME (multi-review.mjs evidence --status prints its path)" : ".ensemble_reviews/dispositions.jsonl"} with run_id ${runId}, then present the disposition table.`);
+  if (total || findings.length) actions.push(`Record each ruling with ${completionCheck} --decide <item_id> --disposition <value> --reason <text> and the required check paths. The command writes to ${evidenceHome ? "dispositions.jsonl in this project's evidence folder under MOMM_EVIDENCE_HOME (multi-review.mjs evidence --status prints its path)" : ".ensemble_reviews/dispositions.jsonl"}. Present the disposition table.`);
   actions.push(`Validate final source/tests and each decision with ${completionCheck}; use --record only after its evidence checks pass. Read references/governor-completion.md for the record schema.`);
   return {
     untriaged_suggestions: total,
@@ -2597,7 +2613,8 @@ function createUi(enabled, outStream = process.stderr) {
       const findingsText = findingsCount === 0 ? color(ANSI.dim, "0 findings") : color(criticals ? ANSI.red : ANSI.yellow, `${findingsCount} finding${findingsCount === 1 ? "" : "s"}${criticals ? ` (${criticals} critical)` : ""}`);
       this.stop();
       paint();
-      out(`\n  ${color(ANSI.bold, "✔")} ${verdictText} · ${findingsText} · ${color(ANSI.dim, report.run_id)}\n`);
+      if (report.coverage_summary) out(`\n  ${report.coverage_summary.headline}\n`);
+      out(`\n  ${verdictText} · ${findingsText} · ${color(ANSI.dim, report.run_id)}\n`);
       // The scannable part: material findings with their anchors and the
       // reviewer's own reproduction idea — what a human reads first.
       // Reviewer strings reach a TTY here: strip control characters so a
@@ -2967,6 +2984,13 @@ async function selfTest(pretty) {
       ].join("\n"));
       return record.codex.applied === 2 && record.codex.rejected === 1 && record.codex.precision === 0.67
         && record.copilot.precision === 0 && !("" in record) && Object.keys(record).length === 2;
+    })(),
+    track_record_counts_resolved_deferral_once: (() => {
+      const previous = { run_id: "rev_test", governor: "codex", reviewer: "grok", suggestion: "Fixture", reason: "Pending",
+        item_id: "a".repeat(64), report_sha256: "b".repeat(64), input_sha256: "c".repeat(64), disposition: "deferred" };
+      const final = { ...previous, disposition: "applied", supersedes_sha256: decisionHash(previous) };
+      const record = computeTrackRecord([previous, final].map(row => JSON.stringify(row)).join("\n"));
+      return record.grok.applied === 1 && record.grok.deferred === 0;
     })(),
     track_record_counts_every_state: (() => {
       const record = computeTrackRecord([
@@ -3349,8 +3373,12 @@ async function selfTest(pretty) {
         && out.required_next_actions.length >= 3;
     })(),
     clean_review_still_requires_final_verification: (() => {
-      const out = buildOutstanding([{ severity: "NITPICK", sources: ["codex"] }], [{ agent: "codex", status: "success", review: { improvements: [] } }], "run-y", os.tmpdir());
+      const out = buildOutstanding([], [{ agent: "codex", status: "success", review: { improvements: [] } }], "run-y", os.tmpdir());
       return out.complete === false && out.review_phase_complete === true && out.untriaged_suggestions === 0 && out.required_next_actions.length === 1;
+    })(),
+    nitpick_without_suggestions_needs_a_recorded_decision: (() => {
+      const out = buildOutstanding([{ severity: "NITPICK", sources: ["codex"] }], [{ agent: "codex", status: "success" }], "rev_nit", os.tmpdir());
+      return out.required_next_actions.some(action => action.includes("--decide <item_id>")) && !out.complete;
     })(),
     outstanding_cannot_complete_without_review_quorum: (() => {
       const one = [{ agent: "grok", status: "success", review: { improvements: [] } }];
@@ -3987,6 +4015,11 @@ async function main() {
   // provider-sandbox scratch allowance. `permissions` still describes the
   // durable evidence folder, which never receives any allowance.
   const scratchRoutes = scratchAccessRoutes(results);
+  report.coverage_summary = coverageSummary(report.reviewers, report.governor, null, findings.length);
+  for (const row of report.reviewers) {
+    const advice = recoveryAdvice(row, preflightEntries.find(entry => entry.agent === row.agent));
+    if (advice) row.recovery = advice;
+  }
   const evidence = { persisted: false, log_indexed: false, report_path: null, report_sha256: null, report_sha256_covers: REPORT_DIGEST_COVERS, guidance_sidecar: guidanceSidecar, permissions: evidenceProtection, ...(scratchRoutes.length ? { scratch_access_routes: scratchRoutes } : {}) };
   if (evidenceAt.home) Object.assign(evidence, { location: "evidence_home", directory: evidenceAt.dir });
   const reportPath = path.join(evidenceAt.dir, "reports", `${runId}.json`);
@@ -4067,6 +4100,7 @@ async function main() {
   }
   emitEvent(options.stream, {
     event: "final",
+    coverage_summary: report.coverage_summary,
     run_id: runId,
     findings: findings.length,
     corroborated: report.consensus.corroborated.length,
@@ -4092,6 +4126,7 @@ async function main() {
   // chat — but a governor that forgets can no longer hide it from the user.
   if (evidence.ledger_url) emitEvent(options.stream, { event: "ledger", url: evidence.ledger_url });
   ui.finish(report, evidence.ledger_url);
+  if (!options.stream && !ui.rendered) process.stderr.write(report.coverage_summary.headline + "\n");
   if (evidence.error && !options.stream) {
     process.stderr.write(`WARNING: evidence persistence failed (${evidence.failed_stage}) — ${evidence.error}\n`);
   }

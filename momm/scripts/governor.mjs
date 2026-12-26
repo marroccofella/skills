@@ -5,6 +5,8 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
+import { decisionHash, decisionHistory } from "./decision-history.mjs";
 import { requirePrivateEvidence } from "./evidence-permissions.mjs";
 import { evidenceDir, evidenceReference, evidenceFile } from "./evidence-location.mjs";
 import { pathEntryOutside, executableOutside } from "./process-scope.mjs";
@@ -260,11 +262,20 @@ function compareInstallation(report, root, { installRoot, home }, { changed, unk
   for (const a of Array.isArray(report?.attachments) ? report.attachments : []) unknown.push(`attachments.${a?.name ?? "unnamed"}.sha256`);
 }
 
+export function itemIdentity(reportSha, kind, reviewer, index, content) {
+  return digest(JSON.stringify([reportSha, kind, reviewer, index, content]));
+}
+
 export function inspectCompletion(root, runId, options = {}) {
+  return inspectRecords(root, runId, options, null);
+}
+
+function inspectRecords(root, runId, options, decision) {
   const state = { schema: "momm-completion/1", run_id: runId, complete: false,
     evidence_level: "local records and byte hashes validated; not independent proof of execution or correctness",
     items: [], unresolved: [], errors: [] };
   const reads = new Map();
+  let checkedLocal = null;
   const logReads = new Set();
   try {
     root = fs.realpathSync(root);
@@ -321,6 +332,7 @@ export function inspectCompletion(root, runId, options = {}) {
         segment(bytes.subarray(start), false);
       });
       segment(Buffer.alloc(0), true);
+      if (decision && relative === ".ensemble_reviews/dispositions.jsonl") state.decision_bytes = selectedBytes;
       reads.set(relative, sha); logReads.add(relative);
       return rows;
     };
@@ -335,15 +347,17 @@ export function inspectCompletion(root, runId, options = {}) {
     demand(entries[0].report_sha256 === reportSha && entries[0].input_sha256 === report.input_sha256
       && entries[0].report_path === `.ensemble_reviews/reports/${runId}.json`, "original report/log seal mismatch");
     demand(report.governor && Array.isArray(report.reviewers) && Array.isArray(report.findings), "malformed report");
+    const finalPath = `.ensemble_reviews/verification/${runId}.json`;
+    state.local_check = { status: fs.existsSync(at(finalPath)) ? "unverified" : "not_run" };
     try { state.stale = reviewStaleness(report, root, options); }
     catch { state.stale = { stale: false, changed: [], unknown: ["installation"], matched: [] }; }
-    demand(report.source_snapshot?.complete && report.source_snapshot.files.length > 0, "dispatch-time source snapshot missing; use local --input, a working-tree Git diff, or --range <base>..<head> for a committed range");
     // Source identity travels into the receipt: over WHICH tree, and for a split run WHICH pieces.
     const snapshot = report.source_snapshot;
-    state.source = snapshot.kind === "git_range"
+    const hasSnapshot = snapshot?.complete && Array.isArray(snapshot.files) && snapshot.files.length > 0;
+    if (hasSnapshot) state.source = snapshot.kind === "git_range"
       ? { kind: "git_range", base: snapshot.base, head: snapshot.head, paths: snapshot.paths ?? [], files: snapshot.files.length, deleted: snapshot.deleted ?? [] }
       : { kind: snapshot.kind ?? "files_at_dispatch", files: snapshot.files.length };
-    if (snapshot.kind === "git_range") demand(/^[0-9a-f]{40,64}$/.test(snapshot.base) && /^[0-9a-f]{40,64}$/.test(snapshot.head), "range snapshot lacks full commit ids");
+    if (hasSnapshot && snapshot.kind === "git_range") demand(/^[0-9a-f]{40,64}$/.test(snapshot.base) && /^[0-9a-f]{40,64}$/.test(snapshot.head), "range snapshot lacks full commit ids");
     if (report.split?.pieces) state.pieces = report.split.pieces.map(p => ({ id: p.id, reviewers: p.reviewers ?? {} }));
     if (report.attempt_evidence) {
       demand(Array.isArray(report.attempt_evidence), 'malformed attempt evidence');
@@ -475,7 +489,7 @@ export function inspectCompletion(root, runId, options = {}) {
       }
     }
     const item = (kind, reviewer, index, content) => {
-      const id = digest(JSON.stringify([reportSha, kind, reviewer, index, content]));
+      const id = itemIdentity(reportSha, kind, reviewer, index, content);
       return { item_id: id, kind, reviewer, index, content };
     };
     for (const r of successful) (r.suggested_improvements ?? []).forEach((s, i) => state.items.push(item("suggestion", r.agent, i, s)));
@@ -488,6 +502,11 @@ export function inspectCompletion(root, runId, options = {}) {
       demand(nonempty(entry.path) && entry.status === "governor_direct", "malformed governor_direct entry");
       state.items.push(item("governor_direct", null, i, { id: entry.id, path: entry.path, hunk: entry.hunk ?? null, bytes: entry.bytes ?? null }));
     }
+    // A sealed stdin review can still list its items and record a deferral.
+    // Applied and investigated decisions, and all completions, require reviewed source.
+    const textDecision = decision?.disposition === "deferred" || (decision?.disposition === "rejected"
+      && state.items.some(item => item.item_id === decision.item_id && item.kind === "suggestion"));
+    demand(hasSnapshot || textDecision, "dispatch-time source snapshot missing; use local --input, a working-tree Git diff, or --range <base>..<head> for a committed range");
     let rows = [];
     const decisionFile = at(".ensemble_reviews/dispositions.jsonl");
     if (fs.existsSync(decisionFile)) rows = jsonl(".ensemble_reviews/dispositions.jsonl").filter(r => r.run_id === runId);
@@ -501,7 +520,56 @@ export function inspectCompletion(root, runId, options = {}) {
       && row.item_id === undefined && row.disposition === undefined;
     const malformedRating = row => row && row.kind === "review_rating" && !isRating(row);
     rows = rows.filter(row => { if (malformedRating(row)) { state.errors.push("malformed review_rating row"); return false; } return !isRating(row); });
+    const history = decisionHistory(rows);
+    if (history.invalid.size) state.errors.push("invalid or conflicting deferred decision supersession");
+    if (decision) demand(![...history.invalid].some(row => row.item_id === decision.item_id), "invalid or conflicting history for this item; original rows preserved");
+    rows = history.current;
+    state.deferred_decisions = rows.filter(row => row.disposition === "deferred" && known.has(row.item_id))
+      .map(row => ({ item_id: row.item_id, decision_sha256: decisionHash(row) }));
     for (const row of rows) if (!known.has(row.item_id)) state.errors.push("unknown or legacy decision item; cannot count as validated");
+    let candidate;
+    if (decision) {
+      const target = state.items.find(item => item.item_id === decision.item_id);
+      demand(target, "unknown item ID for this sealed report; inspect --run to list item IDs");
+      demand(nonempty(decision.reason), "a non-empty reason is required");
+      const sources = target.kind === "finding" ? target.content.sources : [target.reviewer ?? report.governor];
+      const reviewer = decision.reviewer ?? (sources?.length === 1 ? sources[0] : null);
+      demand(nonempty(reviewer) && sources?.includes(reviewer), "select a source reviewer for this item with --reviewer");
+      demand(["applied", "applied-with-modification", "rejected", "deferred", ...(target.kind === "governor_direct" ? ["reviewed"] : [])].includes(decision.disposition), "invalid disposition");
+      const suggestion = target.kind === "finding" ? target.content.issue : target.kind === "governor_direct" ? target.content.path : target.content;
+      demand(nonempty(suggestion), "item lacks a display label");
+      candidate = { run_id: runId, governor: report.governor, reviewer, item_id: target.item_id,
+        report_sha256: reportSha, input_sha256: report.input_sha256, suggestion,
+        disposition: decision.disposition, reason: decision.reason };
+      if (target.kind === "finding") candidate.finding_id = target.content.id;
+      if (decision.change_kind !== undefined) {
+        demand(candidate.disposition.startsWith("applied") && ["style","behavior"].includes(decision.change_kind), "change kind must describe an applied decision");
+        candidate.change_kind = decision.change_kind;
+      }
+      for (const field of ["reproduction","verification","mutation"]) if (decision[field] !== undefined) {
+        demand(candidate.disposition.startsWith("applied") || (field === "verification" && candidate.disposition !== "deferred" && target.kind !== "suggestion"), "evidence field is not applicable to this decision");
+        candidate[field] = { path: decision[field], sha256: digest(read(decision[field])) };
+      }
+      const existing = rows.filter(row => row.item_id === target.item_id);
+      if (target.kind === "finding" && nonempty(candidate.finding_id)) {
+        demand(!rows.some(row => !row.item_id && row.finding_id === candidate.finding_id), "legacy decision already names this finding; preserve and reconcile the original row before writing");
+      }
+      let resolving = false;
+      if (decision.supersedes_sha256 !== undefined) {
+        demand(hash(decision.supersedes_sha256) && existing.length === 1 && candidate.disposition !== "deferred", "--supersede needs the exact hash of one existing deferral and a final disposition");
+        candidate.supersedes_sha256 = decision.supersedes_sha256;
+        if (existing[0].disposition === "deferred") {
+          demand(existing[0].item_id === target.item_id && decisionHash(existing[0]) === candidate.supersedes_sha256
+            && decisionHistory([existing[0], candidate]).invalid.size === 0, "supersession does not match the deferred decision and its binding");
+          resolving = true;
+        }
+      }
+      if (!resolving && existing.length === 1 && Object.hasOwn(existing[0], "timestamp")) candidate.timestamp = existing[0].timestamp;
+      demand(resolving || (existing.length <= 1 && (!existing.length || isDeepStrictEqual(existing[0], candidate))), "conflicting decision already exists; original rows preserved");
+      state.already_recorded = !resolving && existing.length === 1;
+      if (state.already_recorded) candidate = existing[0];
+      rows = [candidate];
+    }
     // `current`: true binds live bytes (after, investigation, final); false binds the reviewed baseline
     // copy (before); "mutation" binds the copy of the bytes the check ran against with one decision
     // reverted, which are gone from the working tree once the governor restores the file.
@@ -533,13 +601,6 @@ export function inspectCompletion(root, runId, options = {}) {
       }
       return c;
     };
-    // A clean review still needs a checked current source/test manifest. A
-    // later source edit must invalidate completion even when there are no items.
-    const finalBytes = read(`.ensemble_reviews/verification/${runId}.json`);
-    const finalRef = { path: `.ensemble_reviews/verification/${runId}.json`, sha256: digest(finalBytes) };
-    const finalCheck = check(finalRef, { item_id: "run", kind: "run" }, "final", true);
-    demand(finalCheck.exit_code === 0, "run-level final verification did not pass");
-    demand(JSON.stringify(finalCheck.artifacts.map(f => f.path).sort()) === JSON.stringify(report.source_snapshot.files.map(f => f.path).sort()), "final verification must cover the whole reviewed source scope");
     // 1.17 B4.1: `style` is earned from the bytes. Every file the after check binds that differs from the
     // reviewed bytes must change only whitespace or comment lines (style-classifier.mjs). The reviewed
     // bytes come from this decision's own before record (which may pass: it is a baseline, not a
@@ -573,6 +634,7 @@ export function inspectCompletion(root, runId, options = {}) {
       } catch (error) { state.mutation.invalid.push({ item_id: obligation.item_id, reason: error.message }); }
     };
     for (const obligation of state.items) {
+      if (candidate && (candidate.item_id !== obligation.item_id || candidate.disposition === "deferred")) continue;
       try {
         const matching = rows.filter(r => r.item_id === obligation.item_id);
         demand(matching.length === 1, "missing or duplicate decision");
@@ -620,13 +682,46 @@ export function inspectCompletion(root, runId, options = {}) {
         }
       } catch (error) { state.unresolved.push({ item_id: obligation.item_id, reason: error.message }); }
     }
-    // Only an evidenced applied decision may account for a changed reviewed file.
-    for (const original of report.source_snapshot.files) {
-      const final = finalCheck.artifacts.find(a => a.path === original.path);
-      if (final.sha256 !== original.sha256) {
-        const accounted = rows.some(r => r.disposition?.startsWith("applied") && r.verification
-          && JSON.parse(ref(r.verification)).artifacts.some(a => a.path === original.path && a.sha256 === final.sha256));
-        demand(accounted, "changed source has no applied decision evidence");
+    if (candidate) {
+      demand(!state.unresolved.length, state.unresolved[0]?.reason);
+      demand(!state.mutation.invalid.length, state.mutation.invalid[0]?.reason);
+    } else {
+      // Final verification is required for completion, after individual decisions can be recorded.
+      const finalCheck = check({ path: finalPath, sha256: digest(read(finalPath)) }, { item_id: "run", kind: "run" }, "final", true);
+      demand(JSON.stringify(finalCheck.artifacts.map(f => f.path).sort()) === JSON.stringify(report.source_snapshot.files.map(f => f.path).sort()), "final verification must cover the whole reviewed source scope");
+      if (finalCheck.exit_code !== 0) state.errors.push("run-level final verification did not pass");
+      const checkedHashes = new Map(finalCheck.artifacts.map(f => [f.path, f.sha256]));
+      checkedLocal = { status: finalCheck.exit_code === 0 ? "passed" : "failed",
+        same_reviewed_source: report.source_snapshot.files.every(f => checkedHashes.get(f.path) === f.sha256)
+          && !(report.source_snapshot.deleted ?? []).length };
+      if (options.archivedFinalChecks?.length) {
+        // Dashboard counts separate test invocations on these exact source bytes.
+        // A later run of the same test/arguments replaces its previous outcome.
+        const key = c => JSON.stringify([c.test.path, c.test.sha256, c.command_label]);
+        const latest = new Map();
+        for (const sha of options.archivedFinalChecks) {
+          if (!hash(sha)) continue;
+          try {
+            const previous = check({path: `.ensemble_reviews/verification/${runId}.${sha}.json`, sha256: sha},
+              {item_id: "run", kind: "run"}, "final", true);
+            if (previous.artifacts.length !== checkedHashes.size ||
+                !previous.artifacts.every(a => a.sha256 === checkedHashes.get(a.path))) continue;
+            const prior = latest.get(key(previous));
+            if (!prior || Date.parse(previous.observed_at) > Date.parse(prior.observed_at)) latest.set(key(previous), previous);
+          } catch { /* Historical observations that no longer validate supply no count. */ }
+        }
+        latest.set(key(finalCheck), finalCheck);
+        const passed = [...latest.values()].filter(c => c.exit_code === 0).length;
+        Object.assign(checkedLocal, { passed, total: latest.size, status: passed === latest.size ? "passed" : "failed" });
+      }
+      // Only an evidenced applied decision may account for a changed reviewed file.
+      for (const original of report.source_snapshot.files) {
+        const final = finalCheck.artifacts.find(a => a.path === original.path);
+        if (final.sha256 !== original.sha256) {
+          const accounted = rows.some(r => r.disposition?.startsWith("applied") && r.verification
+            && JSON.parse(ref(r.verification)).artifacts.some(a => a.path === original.path && a.sha256 === final.sha256));
+          demand(accounted, "changed source has no applied decision evidence");
+        }
       }
     }
     // Recheck the read set so a concurrent edit cannot silently seal stale evidence.
@@ -635,7 +730,9 @@ export function inspectCompletion(root, runId, options = {}) {
       else demand((logReads.has(relative) ? scanFile(local(relative)) : digest(fs.readFileSync(local(relative)))) === sha, "evidence changed during validation");
     }
     state.validated_files = Object.fromEntries(reads);
-    state.complete = state.quorum.met && !state.errors.length && !state.unresolved.length;
+    if (checkedLocal) state.local_check = checkedLocal;
+    if (candidate) state.checked_decision = candidate;
+    else state.complete = state.quorum.met && !state.errors.length && !state.unresolved.length;
   } catch (error) { state.errors.push(error.message); }
   return state;
 }
@@ -678,18 +775,79 @@ function isEntrypoint() {
   try { return !!process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); }
   catch { return false; }
 }
+
+// A triage record and a completion receipt are independent. Serialize check-and-append
+// across decision writers so two governors cannot both create the first row for an item.
+export function withDispositionLock(dir, operation) {
+  const lock = path.join(dir, "dispositions.lock");
+  try { fs.mkdirSync(lock, { mode: 0o700 }); }
+  catch (error) {
+    if (error.code === "EEXIST") throw new Error("decision writer lock held; retry after the writer finishes. For an interrupted writer, confirm all writers stopped before removing the empty dispositions.lock directory");
+    throw error;
+  }
+  try { return operation(); } finally { fs.rmdirSync(lock); }
+}
+
+// Include the separator when importing an old log whose final record has no newline.
+export function appendDispositionRow(dir, encoded) {
+  demand(encoded.length <= 8_000_000, "decision exceeds the record size limit");
+  const fd = fs.openSync(path.join(dir, "dispositions.jsonl"), "a+", 0o600);
+  try {
+    const size = fs.fstatSync(fd).size, tail = Buffer.alloc(1);
+    if (size) demand(fs.readSync(fd, tail, 0, 1, size - 1) === 1, "could not read the last ledger byte");
+    const prefix = size && tail[0] !== 10 ? Buffer.from("\n") : Buffer.alloc(0);
+    fs.writeFileSync(fd, Buffer.concat([prefix, encoded, Buffer.from("\n")]));
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+
+export function recordDecision(root, runId, decision) {
+  const dir = evidenceDir({ cwd: fs.realpathSync(root), env: process.env });
+  requirePrivateEvidence(dir);
+  return withDispositionLock(dir, () => {
+    const inspected = inspectRecords(root, runId, {}, decision);
+    demand(inspected.checked_decision, inspected.errors.at(-1) ?? "decision was not validated");
+    const row = inspected.checked_decision;
+    if (!inspected.already_recorded) {
+      row.timestamp = new Date().toISOString();
+      const encoded = Buffer.from(JSON.stringify(row));
+      demand((inspected.decision_bytes ?? 0) + encoded.length <= 8_000_000, "run ledger records would exceed 8 MB limit");
+      appendDispositionRow(dir, encoded);
+    }
+    return { run_id: runId, item_id: decision.item_id, disposition: decision.disposition, decision_sha256: decisionHash(row),
+      status: inspected.already_recorded ? "already_recorded" : "recorded" };
+  });
+}
+
+function decisionArgs(args) {
+  const decision = { item_id: args[0] };
+  demand(hash(decision.item_id), "--decide needs a stable item ID from --run");
+  const fields = new Map([["--disposition", "disposition"], ["--reason", "reason"], ["--reviewer", "reviewer"],
+    ["--change-kind", "change_kind"], ["--reproduction", "reproduction"], ["--verification", "verification"], ["--mutation", "mutation"], ["--supersede", "supersedes_sha256"]]);
+  for (let i = 1; i < args.length; i += 2) {
+    const field = fields.get(args[i]);
+    demand(field && !Object.hasOwn(decision, field) && nonempty(args[i + 1]) && !fields.has(args[i + 1]), "unknown, duplicate or missing decision option: " + args[i]);
+    decision[field] = args[i + 1];
+  }
+  return decision;
+}
 if (isEntrypoint()) {
   try {
     const args = process.argv.slice(2);
-    demand(args[0] === "--run" && args[1] && (args.length === 2 || (args.length === 3 && args[2] === "--record")), "Usage: node governor.mjs --run <run_id> [--record]");
-    const result = args[2] ? recordCompletion(process.cwd(), args[1]) : inspectCompletion(process.cwd(), args[1]);
-    if (result.receipt_path) {
-      const built = spawnSync(process.execPath, [fileURLToPath(new URL("ledger.mjs", import.meta.url))], { cwd: process.cwd(), encoding: "utf8", timeout: 15000, windowsHide: true });
-      result.ledger_rebuilt = built.status === 0;
+    if (args[0] === "--run" && args[2] === "--decide") {
+      const result = recordDecision(process.cwd(), args[1], decisionArgs(args.slice(3)));
+      process.stdout.write(JSON.stringify(result) + "\n");
+    } else {
+      demand(args[0] === "--run" && args[1] && (args.length === 2 || (args.length === 3 && args[2] === "--record")), "Usage: node governor.mjs --run <run_id> [--record | --decide <item_id> --disposition <value> --reason <text>]");
+      const result = args[2] ? recordCompletion(process.cwd(), args[1]) : inspectCompletion(process.cwd(), args[1]);
+      if (result.receipt_path) {
+        const built = spawnSync(process.execPath, [fileURLToPath(new URL("ledger.mjs", import.meta.url))], { cwd: process.cwd(), encoding: "utf8", timeout: 15000, windowsHide: true });
+        result.ledger_rebuilt = built.status === 0;
+      }
+      result.ledger_url = result.ledger_rebuilt === true ? pathToFileURL(path.join(evidenceDir({ cwd: process.cwd(), env: process.env }), "ledger.html")).href : null;
+      if (result.ledger_rebuilt === false) result.ledger_error = 'Completion receipt recorded, but the private dashboard rebuild failed. Rebuild it explicitly; no current ledger link is claimed.';
+      process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      process.exitCode = !result.complete ? 4 : result.ledger_rebuilt === false ? 5 : 0;
     }
-    result.ledger_url = result.ledger_rebuilt === true ? pathToFileURL(path.join(evidenceDir({ cwd: process.cwd(), env: process.env }), "ledger.html")).href : null;
-    if (result.ledger_rebuilt === false) result.ledger_error = 'Completion receipt recorded, but the private dashboard rebuild failed. Rebuild it explicitly; no current ledger link is claimed.';
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
-    process.exitCode = !result.complete ? 4 : result.ledger_rebuilt === false ? 5 : 0;
   } catch (error) { process.stderr.write(JSON.stringify({ error: error.message }) + "\n"); process.exitCode = 4; }
 }

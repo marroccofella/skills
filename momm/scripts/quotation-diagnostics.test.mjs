@@ -185,6 +185,23 @@ const diffArtifact = [
   '',
 ].join('\n');
 const scoped = (quote) => [{ quote, assessment: 'ASSESSMENT_MARKER the change.' }];
+await check('scope refusals identify the entry and each failing field without exposing reply text', () => {
+  const control = 'return first + second;';
+  const badQuote = 'PRIVATE_WRONG_QUOTE';
+  for (const [quote, assessment, quoteFailed, assessmentFailed] of [
+    [badQuote, 'Checked arithmetic.', true, false],
+    [control, ' ', false, true],
+    [badQuote, ' ', true, true],
+    ['', '', true, true],
+    [control, 'x'.repeat(1001), false, true],
+  ]) {
+    const reason = contract.scopeProblem([...scoped(control), { quote, assessment }], control);
+    assert.match(reason, /reviewed_scope\[1\]/);
+    assert.equal(reason.includes('quote'), quoteFailed);
+    assert.equal(reason.includes('assessment'), assessmentFailed);
+    assert.ok(!reason.includes(badQuote));
+  }
+});
 await check('a markerless quote of the new side of one hunk counts', () => {
   const quote = 'export function mean(a) {\n  if (!a.length) return null;\n  return a.reduce((s, x) => s + x, 0) / a.length;';
   assert.equal(diffArtifact.includes(quote), false, 'the fixture quote must not match the raw diff');
@@ -213,6 +230,20 @@ await check('the private attempt record keeps the diff step the diagnostic repor
 });
 await check('a markerless quote that crosses two hunks is refused', () => {
   assert.match(contract.scopeProblem(scoped('}\nconst tail = 1;'), diffArtifact) ?? '', /quote the supplied artifact exactly/);
+});
+// 1.18.2: a live Bumbler run on 23 December 2026 joined two real lines of the new side with one space.
+// On a plain file that quote counts (owner decision, 25 September 2026: whitespace runs and look-alikes
+// compare equal); on one side of a diff it was refused although every other character matched.
+await check('one side of a diff compares whitespace runs and look-alikes like any other text, and nothing more', () => {
+  const joined = 'export function mean(a) { if (!a.length) return null; return a.reduce((s, x) => s + x, 0) / a.length;';
+  assert.equal(contract.scopeProblem(scoped(joined), diffArtifact), null);
+  assert.deepEqual(contract.quotationDiagnostics(answer(scoped(joined)), diffArtifact), []);
+  for (const wrong of [
+    joined.replace('return null', 'return 0'), // a changed character
+    'return a.reduce((s, x) => s + x, 0) / a.length; if (!a.length) return null;', // removed then added
+    '} const tail = 1;', // two hunks
+    'const tail = 1; \u0000 const next = 2;', // the internal hunk separator
+  ]) assert.match(contract.scopeProblem(scoped(wrong), diffArtifact) ?? '', /quote the supplied artifact exactly/, wrong);
 });
 await check('text that is not a unified diff gets no markerless comparison', () => {
   const notDiff = 'notes\n+ first point\n+ second point\n';

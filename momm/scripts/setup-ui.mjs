@@ -13,8 +13,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProcessScope, windowsTool, desktopTool, pathEntryOutside, windowsReviewerInstallDirs } from "./process-scope.mjs";
 import { readGuidanceFile, validateGuidance, resolveGuidance, trustProject, isTrusted, formatEffectivePrompt, projectGuidanceFiles, userGuidancePath, sha256, GUIDANCE_BUDGET } from "./guidance.mjs";
 import { createUpdateClock, applyUpdates, writeSettings, timerCommand, installTimer, removeTimer, localSkillVersion } from "./update-clock.mjs";
-import { runProbes, recordProbe, windowsLauncher, runModalityProbes, generativeCells, routeDisclosure, latestModalityProbes } from "./probes.mjs";
+import { runProbes, recordProbe, resolveCommand, windowsLauncher, runModalityProbes, generativeCells, routeDisclosure, latestModalityProbes } from "./probes.mjs";
 import { rollupUsage } from "./usage.mjs";
+import { recoveryAdvice } from "./run-notices.mjs";
 import { evidenceDir } from "./evidence-location.mjs";
 import {ReviewerRegistry} from './reviewer-registry.mjs';
 import {sampleTargetId,listBumblers,probeBumblerModels,removeBumbler,saveBumbler} from './bumbler-route.mjs';
@@ -89,6 +90,10 @@ function platformKey() {
 }
 
 const npmPackages = Object.freeze({ codex: '@openai/codex', claude: '@anthropic-ai/claude-code', copilot: '@github/copilot', gemini: '@google/gemini-cli' });
+function isDesktopCodexPath(file) {
+  return /\/WindowsApps\/OpenAI\.Codex_[^/]+\/app\/resources\/codex\.exe$/i.test(file.replaceAll('\\', '/'));
+}
+
 function detectInstallation(agent, env = process.env, platform = process.platform) {
   const name = agent === 'antigravity' ? 'agy' : agent;
   const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === 'path')?.[1] || '';
@@ -100,6 +105,9 @@ function detectInstallation(agent, env = process.env, platform = process.platfor
         if (!fs.statSync(candidate).isFile()) continue;
         if (platform !== 'win32') { try { fs.accessSync(candidate, fs.constants.X_OK); } catch { continue; } }
         const resolved = fs.realpathSync(candidate);
+        if (platform === 'win32' && agent === 'codex' && [candidate, resolved].some(isDesktopCodexPath)) {
+          return {kind:'desktop_app', path:candidate, note:'Update through the Codex desktop app’s installation channel.'};
+        }
         // Executable magic is not installation ownership: these managers ship
         // native shims too. Let their own updater maintain the selected install.
         const managedPath = /\/(?:\.volta|scoop|chocolatey|\.asdf|\.local\/share\/mise)\//i;
@@ -393,7 +401,7 @@ async function maintenanceReport(governor) {
     fetchJson("https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest").catch(() => null),
     fetchJson("https://registry.npmjs.org/@google%2fgemini-cli/latest").catch(() => null),
     fetchJson("https://registry.npmjs.org/@github%2fcopilot/latest").catch(() => null),
-    runCommand("grok", ["update", "--check", "--stable", "--json"], { timeoutMs: 20_000 }),
+    runCommand(resolveCommand("grok"), ["update", "--check", "--stable", "--json"], { timeoutMs: 20_000 }),
     runCommand("git", ["--version"]),
     runCommand("git", ["-C", skillsRoot, "status", "--porcelain"], { timeoutMs: 10_000 }),
     // Check the SAME shell the actions launch (Windows PowerShell 5, always
@@ -424,11 +432,14 @@ async function maintenanceReport(governor) {
   ].map((item) => {
     const route = routeMap.get(item.agent);
     const current = parseVersion(route?.version);
-    const comparison = current && item.latest ? compareVersions(current, item.latest) : null;
+    const installation = detectInstallation(item.agent);
+    const desktopManaged = installation.kind === 'desktop_app';
+    const comparison = !desktopManaged && current && item.latest ? compareVersions(current, item.latest) : null;
     return {
       ...item,
       current,
-      installation: detectInstallation(item.agent),
+      installation,
+      ...(desktopManaged ? {latest:null, source:installation.note} : {}),
       update_command: actionCommand(item.agent, 'update'),
       install_command: actionCommand(item.agent, 'install'),
       installed: route ? (route.installed ?? null) : null,
@@ -530,7 +541,15 @@ function safeDetail(value) {
 }
 
 // Both job kinds enter the bounded map through admitJob (Modalities section below).
-function sampleCheckDetail(status, stderr = '', reviewer) {
+function sampleCheckDetail(status, stderr = '', reviewer, preflight) {
+  if ((reviewer?.bumbler || reviewer?.detail === "Windows code integrity blocked the launcher") && status !== 'success') {
+    const advice = recoveryAdvice(reviewer, preflight);
+    if (advice) return [advice.preflight, `Failed step: ${advice.step}.`, advice.action].filter(Boolean).join(' ');
+  }
+  if (reviewer?.agent === 'antigravity' && status !== 'success' &&
+    /eligibility check failed|account is not eligible/i.test([stderr, reviewer.detail].filter(Boolean).join(' '))) {
+    return 'Antigravity could not verify account eligibility. Open Sign in with Antigravity and follow Google’s account verification instructions.';
+  }
   if (reviewer?.agent === 'antigravity' && status === 'authentication_required') return 'Antigravity could not use a signed-in session. Choose Sign in with Antigravity. If Google shows a code, paste it into the terminal that opened the page and press Enter. Verify when the Antigravity prompt returns.';
   if (reviewer?.agent === 'copilot' && status === 'invalid_output' && reviewer.detail?.startsWith('Copilot machine output refused: unrecognized event type')) return 'Copilot responded, but MOMM could not read this CLI event format. Check for a MOMM compatibility update. Signing in again will not fix this error.';
   if (/cannot verify private evidence-folder permissions/i.test(stderr)) return 'MOMM could not verify private evidence-folder permissions. Run the evidence status check from the project terminal.';
@@ -548,18 +567,19 @@ function sampleCheckDetail(status, stderr = '', reviewer) {
   };
   return messages[status] || 'The check did not produce a valid review. Check the private ledger and reviewer availability.';
 }
-function startConnectivityJob(provider, governor, targetId = 'builtin') {
+function startConnectivityJob(provider, governor, targetId = 'builtin', savedTimeoutSeconds = null) {
   const id = crypto.randomUUID();
-  const job = { id, provider, status: "running", started_at: new Date().toISOString() };
+  const timeoutMs = Math.max(CONNECTIVITY_TIMEOUT_MS, (savedTimeoutSeconds ?? 0) * 1000 + 60_000);
+  const job = { id, provider, status: "running", started_at: new Date().toISOString(), timeout_ms: timeoutMs };
   if (!admitJob(job)) return null;
   // The dispatcher supplies fixed sample text and excludes custom guidance.
   runNode(dispatcherScript, [
     "--governor", governor,
     "--reviewers", provider,
     "--min-success", "1",
-    "--timeout", "120",
+    ...(savedTimeoutSeconds === null ? ["--timeout", "120"] : []),
     "--label", "setup-center connectivity validation", "--setup-sample", targetId, "--stream",
-  ], { timeoutMs: CONNECTIVITY_TIMEOUT_MS, onEvent(event) {
+  ], { timeoutMs, onEvent(event) {
     if (event.reviewer !== provider) return;
     if (event.event === 'reviewer.started') job.phase = 'waiting';
     if (event.event === 'reviewer.progress') {
@@ -578,7 +598,7 @@ function startConnectivityJob(provider, governor, targetId = 'builtin') {
       route_status: routeStatus,
       verdict: reviewer?.verdict || null,
       duration_ms: reviewer?.duration_ms || null,
-      detail: sampleCheckDetail(routeStatus, result.stderr, reviewer),
+      detail: sampleCheckDetail(routeStatus, result.stderr, reviewer, report?.preflight?.find(p => p.agent === provider)),
       run_id: report?.run_id || null,
       ledger_url: report?.evidence?.ledger_url || null,
     };
@@ -917,10 +937,12 @@ function clockExec(command, args = [], { timeout = 60_000, shell = false } = {})
   return new Promise((resolve) => {
     let child;
     try {
-      child = processScope.spawn(command, args, {
+      const executable = command === "grok" ? resolveCommand(command) : command;
+      const resolvedNative = command === "grok" && path.isAbsolute(executable);
+      child = processScope.spawn(executable, args, {
         cwd: process.cwd(),
         env: childEnvironment(),
-        shell: shell || process.platform === "win32",
+        shell: !resolvedNative && (shell || process.platform === "win32"),
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -1869,14 +1891,16 @@ function createServer() {
             return sendJson(response, 400, { error: "Unsupported reviewer/governor pairing" });
           }
           let targetId = 'builtin';
+          let savedTimeoutSeconds = null;
           if (!Object.hasOwn(providers, provider)) {
             if (typeof body.base_url !== 'string' || typeof body.model !== 'string') return sendJson(response, 400, {error:'Choose a saved Bumbler.'});
             const saved = listBumblers().find(row => row.name === provider);
             if (!saved || saved.base_url !== body.base_url || saved.model !== body.model) return sendJson(response, 409, {error:'The saved destination changed. Refresh the list before sending a sample.'});
             targetId = sampleTargetId(saved);
+            savedTimeoutSeconds = saved.timeout_seconds;
           }
           if ([...jobs.values()].some(job => job.provider === provider && job.status === 'running')) return sendJson(response, 409, {error:'A check for this reviewer is already running.'});
-          const job = startConnectivityJob(provider, governor, targetId);
+          const job = startConnectivityJob(provider, governor, targetId, savedTimeoutSeconds);
           return job ? sendJson(response, 202, job) : sendJson(response, 429, jobsFull());
         }
         if (requestUrl.pathname === "/api/shutdown") {
@@ -2618,6 +2642,18 @@ async function selfTest() {
     })(),
     // Grok: 2x the 120 s base, a 5 s settle and a 15 s ledger rebuild.
     connectivity_budget_covers_slowest_route: CONNECTIVITY_TIMEOUT_MS >= 240_000 + 5_000 + 15_000,
+    bundled_codex_uses_desktop_channel: isDesktopCodexPath('C:/Program Files/WindowsApps/OpenAI.Codex_1.0_x64_example/app/resources/codex.exe') &&
+      !isDesktopCodexPath('C:/Tools/codex.exe'),
+    sample_antigravity_eligibility_omits_provider_url: (() => {
+      const detail = sampleCheckDetail('error', '', {agent:'antigravity',
+        detail:'Eligibility check failed. Verify at https://example.invalid/continue?code=PRIVATE_MARKER'});
+      return /account eligibility/.test(detail) && !/https:|PRIVATE_MARKER/.test(detail);
+    })(),
+    sample_retains_model_list_success_and_action: (() => {
+      const detail = sampleCheckDetail("error", "", { bumbler:true, status:"error",
+        detail:"Bumbler unsupported request setting: response_format" }, {readiness_status:"model_advertised"});
+      return detail.includes("Expected model advertised.") && detail.includes("request settings") && detail.includes("response_format");
+    })(),
     every_provider_declares_modalities: Object.values(providers).every((p) => Array.isArray(p.modalities) && p.modalities.includes("text")),
     modalities_match_dispatcher: dispatcherModalities !== null && Object.keys(providers).every((agent) => JSON.stringify([...providers[agent].modalities].sort()) === JSON.stringify([...(dispatcherModalities[agent] ?? [])].sort())),
     // 1.16 E7: the Modalities panel markup, its script and styles are present.
