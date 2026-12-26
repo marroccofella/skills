@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProcessScope, windowsTool, desktopTool, pathEntryOutside, windowsReviewerInstallDirs } from "./process-scope.mjs";
 import { readGuidanceFile, validateGuidance, resolveGuidance, trustProject, isTrusted, formatEffectivePrompt, projectGuidanceFiles, userGuidancePath, sha256, GUIDANCE_BUDGET } from "./guidance.mjs";
 import { createUpdateClock, applyUpdates, writeSettings, timerCommand, installTimer, removeTimer, localSkillVersion } from "./update-clock.mjs";
-import { runProbes, recordProbe, windowsLauncher, runModalityProbes, generativeCells, routeDisclosure, latestModalityProbes } from "./probes.mjs";
+import { runProbes, recordProbe, resolveCommand, windowsLauncher, runModalityProbes, generativeCells, routeDisclosure, latestModalityProbes } from "./probes.mjs";
 import { rollupUsage } from "./usage.mjs";
 import { recoveryAdvice } from "./run-notices.mjs";
 import { evidenceDir } from "./evidence-location.mjs";
@@ -90,6 +90,10 @@ function platformKey() {
 }
 
 const npmPackages = Object.freeze({ codex: '@openai/codex', claude: '@anthropic-ai/claude-code', copilot: '@github/copilot', gemini: '@google/gemini-cli' });
+function isDesktopCodexPath(file) {
+  return /\/WindowsApps\/OpenAI\.Codex_[^/]+\/app\/resources\/codex\.exe$/i.test(file.replaceAll('\\', '/'));
+}
+
 function detectInstallation(agent, env = process.env, platform = process.platform) {
   const name = agent === 'antigravity' ? 'agy' : agent;
   const pathValue = Object.entries(env).find(([key]) => key.toLowerCase() === 'path')?.[1] || '';
@@ -101,6 +105,9 @@ function detectInstallation(agent, env = process.env, platform = process.platfor
         if (!fs.statSync(candidate).isFile()) continue;
         if (platform !== 'win32') { try { fs.accessSync(candidate, fs.constants.X_OK); } catch { continue; } }
         const resolved = fs.realpathSync(candidate);
+        if (platform === 'win32' && agent === 'codex' && [candidate, resolved].some(isDesktopCodexPath)) {
+          return {kind:'desktop_app', path:candidate, note:'Update through the Codex desktop app’s installation channel.'};
+        }
         // Executable magic is not installation ownership: these managers ship
         // native shims too. Let their own updater maintain the selected install.
         const managedPath = /\/(?:\.volta|scoop|chocolatey|\.asdf|\.local\/share\/mise)\//i;
@@ -394,7 +401,7 @@ async function maintenanceReport(governor) {
     fetchJson("https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest").catch(() => null),
     fetchJson("https://registry.npmjs.org/@google%2fgemini-cli/latest").catch(() => null),
     fetchJson("https://registry.npmjs.org/@github%2fcopilot/latest").catch(() => null),
-    runCommand("grok", ["update", "--check", "--stable", "--json"], { timeoutMs: 20_000 }),
+    runCommand(resolveCommand("grok"), ["update", "--check", "--stable", "--json"], { timeoutMs: 20_000 }),
     runCommand("git", ["--version"]),
     runCommand("git", ["-C", skillsRoot, "status", "--porcelain"], { timeoutMs: 10_000 }),
     // Check the SAME shell the actions launch (Windows PowerShell 5, always
@@ -425,11 +432,14 @@ async function maintenanceReport(governor) {
   ].map((item) => {
     const route = routeMap.get(item.agent);
     const current = parseVersion(route?.version);
-    const comparison = current && item.latest ? compareVersions(current, item.latest) : null;
+    const installation = detectInstallation(item.agent);
+    const desktopManaged = installation.kind === 'desktop_app';
+    const comparison = !desktopManaged && current && item.latest ? compareVersions(current, item.latest) : null;
     return {
       ...item,
       current,
-      installation: detectInstallation(item.agent),
+      installation,
+      ...(desktopManaged ? {latest:null, source:installation.note} : {}),
       update_command: actionCommand(item.agent, 'update'),
       install_command: actionCommand(item.agent, 'install'),
       installed: route ? (route.installed ?? null) : null,
@@ -535,6 +545,10 @@ function sampleCheckDetail(status, stderr = '', reviewer, preflight) {
   if ((reviewer?.bumbler || reviewer?.detail === "Windows code integrity blocked the launcher") && status !== 'success') {
     const advice = recoveryAdvice(reviewer, preflight);
     if (advice) return [advice.preflight, `Failed step: ${advice.step}.`, advice.action].filter(Boolean).join(' ');
+  }
+  if (reviewer?.agent === 'antigravity' && status !== 'success' &&
+    /eligibility check failed|account is not eligible/i.test([stderr, reviewer.detail].filter(Boolean).join(' '))) {
+    return 'Antigravity could not verify account eligibility. Open Sign in with Antigravity and follow Google’s account verification instructions.';
   }
   if (reviewer?.agent === 'antigravity' && status === 'authentication_required') return 'Antigravity could not use a signed-in session. Choose Sign in with Antigravity. If Google shows a code, paste it into the terminal that opened the page and press Enter. Verify when the Antigravity prompt returns.';
   if (reviewer?.agent === 'copilot' && status === 'invalid_output' && reviewer.detail?.startsWith('Copilot machine output refused: unrecognized event type')) return 'Copilot responded, but MOMM could not read this CLI event format. Check for a MOMM compatibility update. Signing in again will not fix this error.';
@@ -923,10 +937,12 @@ function clockExec(command, args = [], { timeout = 60_000, shell = false } = {})
   return new Promise((resolve) => {
     let child;
     try {
-      child = processScope.spawn(command, args, {
+      const executable = command === "grok" ? resolveCommand(command) : command;
+      const resolvedNative = command === "grok" && path.isAbsolute(executable);
+      child = processScope.spawn(executable, args, {
         cwd: process.cwd(),
         env: childEnvironment(),
-        shell: shell || process.platform === "win32",
+        shell: !resolvedNative && (shell || process.platform === "win32"),
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -2626,6 +2642,13 @@ async function selfTest() {
     })(),
     // Grok: 2x the 120 s base, a 5 s settle and a 15 s ledger rebuild.
     connectivity_budget_covers_slowest_route: CONNECTIVITY_TIMEOUT_MS >= 240_000 + 5_000 + 15_000,
+    bundled_codex_uses_desktop_channel: isDesktopCodexPath('C:/Program Files/WindowsApps/OpenAI.Codex_1.0_x64_example/app/resources/codex.exe') &&
+      !isDesktopCodexPath('C:/Tools/codex.exe'),
+    sample_antigravity_eligibility_omits_provider_url: (() => {
+      const detail = sampleCheckDetail('error', '', {agent:'antigravity',
+        detail:'Eligibility check failed. Verify at https://example.invalid/continue?code=PRIVATE_MARKER'});
+      return /account eligibility/.test(detail) && !/https:|PRIVATE_MARKER/.test(detail);
+    })(),
     sample_retains_model_list_success_and_action: (() => {
       const detail = sampleCheckDetail("error", "", { bumbler:true, status:"error",
         detail:"Bumbler unsupported request setting: response_format" }, {readiness_status:"model_advertised"});

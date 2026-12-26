@@ -12,7 +12,7 @@
         "Bumblers receive a derived view of the code after a change. Review scope refusals identify the entry and field at fault.",
         "Governor decisions use stable item IDs. Review summaries report external coverage, outstanding decisions and the first observed blocker."
       ],
-      "sha256": "21afb00c5f9d6a4d6950d16539eb8383357f9d2ded7cecb46a2033d1d715bb47",
+      "sha256": "ee098cac6160c55061cc5c24b7080440ef3ddefcaa1befa2af344a2b81254e9a",
       "hash_covers": "git-tree-blobs-excluding-versions/1"
     },
     {
