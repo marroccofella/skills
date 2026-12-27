@@ -11,7 +11,7 @@
         "If the target would expose or overwrite an ignored path, the updater stops before checkout. Existing files stay in place with their permissions.",
         "The update guide documents the signed bridge for 1.18.1 and the ordinary updater path for 1.18.2."
       ],
-      "sha256": "b5c990699761429ccb32ad81df7371a49a4a6f3b26bc3ebb6d2aaa34c74cc655",
+      "sha256": "de4b24ad02f459307f13c4ce1316390331eb44c3dc9dc52c26cf9d1014d269d0",
       "hash_covers": "git-tree-blobs-excluding-versions/1"
     },
     {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {git, treeHash, verifySignature, update, readLock, provenance} from '../momm/scripts/update.mjs';
-import {checkLedgerLifecycle, installFixtureLinks} from './momm-ledger-lifecycle.mjs';
+import {checkLedgerLifecycle, installFixtureLinks, withFixtureProfile} from './momm-ledger-lifecycle.mjs';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [tag, ...extra] = process.argv.slice(2);
@@ -25,23 +25,25 @@ assert.equal(treeHash(source, tag), release.sha256);
 const tempRoot = fs.realpathSync(os.tmpdir());
 const fixture = fs.mkdtempSync(path.join(tempRoot, 'momm-signed-smoke-'));
 try {
-  const installed = path.join(fixture, 'installed'), harness = path.join(fixture, 'harness');
-  git(fixture, 'clone', '--no-checkout', '--no-hardlinks', source, installed);
-  verifySignature(installed, tag, 'stable');
-  git(installed, 'checkout', '--detach', tag);
-  installFixtureLinks(installed, harness);
-  const before = readLock(installed), refs = git(installed, 'show-ref');
-  const options = {remote: source, manifest: async () => manifest, log: () => {}};
-  await update(['--repo', installed, '--version', release.version, '--dry-run'], options);
-  assert.deepEqual(readLock(installed), before, 'Preview must not mutate the receipt');
-  assert.equal(git(installed, 'show-ref'), refs, 'Preview must not mutate installed refs');
-  await update(['--repo', installed, '--version', release.version, '--apply', '--yes', '--accept-protocol'], options);
-  const after = readLock(installed);
-  assert.equal(after.current.verified, true);
-  assert.equal(after.current.commit, commit);
-  assert.equal(provenance(installed).release_verified, true);
-  assert.deepEqual(after.installations, before.installations);
-  assert.equal(fs.realpathSync(path.join(harness, 'momm')), fs.realpathSync(path.join(installed, 'momm')));
+  await withFixtureProfile(fixture, 'signed-smoke', async () => {
+    const installed = path.join(fixture, 'installed'), harness = path.join(fixture, 'harness');
+    git(fixture, 'clone', '--no-checkout', '--no-hardlinks', source, installed);
+    verifySignature(installed, tag, 'stable');
+    git(installed, 'checkout', '--detach', tag);
+    installFixtureLinks(installed, harness, release.version);
+    const before = readLock(installed), refs = git(installed, 'show-ref');
+    const options = {remote: source, manifest: async () => manifest, log: () => {}};
+    await update(['--repo', installed, '--version', release.version, '--dry-run'], options);
+    assert.deepEqual(readLock(installed), before, 'Preview must not mutate the receipt');
+    assert.equal(git(installed, 'show-ref'), refs, 'Preview must not mutate installed refs');
+    await update(['--repo', installed, '--version', release.version, '--apply', '--yes', '--accept-protocol'], options);
+    const after = readLock(installed);
+    assert.equal(after.current.verified, true);
+    assert.equal(after.current.commit, commit);
+    assert.equal(provenance(installed).release_verified, true);
+    assert.deepEqual(after.installations, before.installations);
+    assert.equal(fs.realpathSync(path.join(harness, 'momm')), fs.realpathSync(path.join(installed, 'momm')));
+  });
   const ledgerLifecycle = [];
   if (release.version === '1.18.3') {
     for (const from of ['1.18.1', '1.18.2']) {
@@ -50,7 +52,7 @@ try {
   }
   console.log(JSON.stringify({passed: true, version: release.version, commit, genuine_signature_preview_and_apply: true, ...(ledgerLifecycle.length ? {ledger_lifecycle: ledgerLifecycle} : {})}));
 } finally {
-  if (fs.realpathSync(fixture) === fixture && path.dirname(fixture) === tempRoot && path.basename(fixture).startsWith('momm-signed-smoke-')) {
+  if (fs.existsSync(fixture) && fs.realpathSync(fixture) === fixture && path.dirname(fixture) === tempRoot && path.basename(fixture).startsWith('momm-signed-smoke-')) {
     fs.rmSync(fixture, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
   }
 }

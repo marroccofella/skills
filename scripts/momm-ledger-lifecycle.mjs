@@ -32,17 +32,39 @@ function snapshot(file) {
   };
 }
 
-export function installFixtureLinks(installed, harness) {
+export function installFixtureLinks(installed, harness, version) {
+  assert(/^\d+\.\d+\.\d+$/.test(version), "Fixture installer requires a release version");
+  const [major, minor, patch] = version.split(".").map(Number);
   const args = ["install.mjs", "--custom-dir", harness, "--skills", "momm"];
-  // Older installers only link skills and do not support this flag.
-  const help = run(process.execPath, ["install.mjs", "--help"], installed);
-  if (help.includes("--links-only")) args.push("--links-only");
+  // Reviewer CLI installation was introduced in 1.18.2.
+  if (major > 1 || (major === 1 && (minor > 18 || (minor === 18 && patch >= 2)))) args.push("--links-only");
   run(process.execPath, args, installed);
 }
 
-let checkingFixture = false;
+let usingFixtureProfile = false;
+export async function withFixtureProfile(fixture, label, exercise) {
+  assert(!usingFixtureProfile, "Run ledger lifecycle fixtures sequentially");
+  const profile = path.join(fixture, `profile-${label}`);
+  fs.mkdirSync(profile);
+  const env = {
+    HOME: profile, USERPROFILE: profile, APPDATA: profile, LOCALAPPDATA: profile, XDG_CONFIG_HOME: profile,
+    NO_UPDATE_CHECK: "1", MOMM_EVIDENCE_HOME: path.join(fixture, `outside-evidence-${label}`),
+  };
+  const original = new Map(Object.keys(env).map(key => [key, process.env[key]]));
+  usingFixtureProfile = true;
+  try {
+    Object.assign(process.env, env);
+    return await exercise();
+  } finally {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    usingFixtureProfile = false;
+  }
+}
+
 export async function checkLedgerLifecycle({ source, fixture, from, manifest, candidate, verifyCandidate }) {
-  assert(!checkingFixture, "Run ledger lifecycle fixtures sequentially");
   const oldCommit = PRIOR[from];
   assert(oldCommit, "Unknown prior stable release for lifecycle fixture");
   const oldTag = `momm-${from}`;
@@ -52,25 +74,8 @@ export async function checkLedgerLifecycle({ source, fixture, from, manifest, ca
   const oldEntry = oldManifest.momm_releases.find(row => row.tag === oldTag);
   assert.equal(oldEntry?.hash_covers, "git-tree-blobs-excluding-versions/1");
   assert.equal(treeHash(source, oldCommit), oldEntry.sha256);
-
-  const profile = path.join(fixture, `profile-${from}`);
-  fs.mkdirSync(profile);
-  const env = {
-    HOME: profile, USERPROFILE: profile, APPDATA: profile, LOCALAPPDATA: profile, XDG_CONFIG_HOME: profile,
-    NO_UPDATE_CHECK: "1", MOMM_EVIDENCE_HOME: path.join(fixture, `outside-evidence-${from}`),
-  };
-  const original = new Map(Object.keys(env).map(key => [key, process.env[key]]));
-  checkingFixture = true;
-  try {
-    Object.assign(process.env, env);
-    return await exerciseLedgerLifecycle({ source, fixture, from, manifest, candidate, verifyCandidate, oldCommit });
-  } finally {
-    for (const [key, value] of original) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    checkingFixture = false;
-  }
+  return withFixtureProfile(fixture, from,
+    () => exerciseLedgerLifecycle({ source, fixture, from, manifest, candidate, verifyCandidate, oldCommit }));
 }
 
 async function exerciseLedgerLifecycle({ source, fixture, from, manifest, candidate, verifyCandidate, oldCommit }) {
@@ -78,14 +83,16 @@ async function exerciseLedgerLifecycle({ source, fixture, from, manifest, candid
   const harness = path.join(fixture, `harness-${from}`);
   git(fixture, "clone", "--no-checkout", "--no-hardlinks", source, installed);
   git(installed, "-c", "core.hooksPath=", "checkout", "--detach", oldCommit);
-  installFixtureLinks(installed, harness);
+  installFixtureLinks(installed, harness, from);
   const receipt = readLock(installed);
   assert.equal(receipt.current.version, from);
 
   const ledger = path.join(installed, ".ensemble_reviews");
   const outside = evidenceDir({ cwd: installed });
-  const entries = [ledger, outside];
-  for (const directory of [path.dirname(outside), ledger, outside]) {
+  const externalHome = process.env.MOMM_EVIDENCE_HOME;
+  assert.equal(path.dirname(outside), externalHome, "The test expects a per-project directory under the fixture evidence home");
+  const entries = [ledger, externalHome, outside];
+  for (const directory of entries) {
     if (process.platform === "win32") assert(createPrivateDirectory(directory), "Could not create a private Windows fixture");
     else fs.mkdirSync(directory, { mode: 0o700 });
     requirePrivateEvidence(directory);
@@ -98,31 +105,38 @@ async function exerciseLedgerLifecycle({ source, fixture, from, manifest, candid
   const preserved = entries.map(snapshot);
   const assertPreserved = () => assert.deepEqual(entries.map(snapshot), preserved);
   const assertLinks = () => assert.equal(fs.realpathSync(path.join(harness, "momm")), fs.realpathSync(path.join(installed, "momm")));
-  let signedCandidateVerified = false;
-  const options = {
+  const legacy = await import(pathToFileURL(path.join(installed, "momm/scripts/update.mjs")).href);
+  const active = from === "1.18.2" ? legacy : { update, verifySignature };
+  const tag = `momm-${manifest.momm}`;
+  let verifications = 0;
+  const settings = verifier => ({
     remote: source, manifest: async () => manifest, log: () => {}, inventory: assertLinks,
-    verifySignature: verifyCandidate || ((...args) => {
-      verifySignature(...args);
-      signedCandidateVerified = true;
-    }),
-  };
+    verifySignature(repo, ref, channel) {
+      assert.equal(channel, "stable");
+      assert([tag, `refs/tags/${tag}`].includes(ref));
+      assert.equal(git(repo, "rev-parse", `${ref}^{commit}`), candidate);
+      const result = (verifyCandidate ?? verifier)(repo, ref, channel);
+      verifications++;
+      return result;
+    },
+  });
+  const options = settings(active.verifySignature);
   const args = ["--repo", installed, "--version", manifest.momm];
-  const installedUpdater = (await import(pathToFileURL(path.join(installed, "momm/scripts/update.mjs")).href)).update;
-  const updater = from === "1.18.2" ? installedUpdater : update;
 
   // A verified copy of the newer updater bridges 1.18.1. 1.18.2 uses its installed updater
   // because the release does not change ignore rules relative to that baseline.
-  await updater([...args, "--dry-run"], options);
+  await active.update([...args, "--dry-run"], options);
   assert.equal(git(installed, "rev-parse", "HEAD"), oldCommit);
   assert.deepEqual(readLock(installed), receipt);
   assertPreserved();
   if (from === "1.18.1") {
-    await assert.rejects(installedUpdater([...args, "--apply", "--yes", "--accept-protocol"], options), /Ignore rules change/);
+    await assert.rejects(legacy.update([...args, "--apply", "--yes", "--accept-protocol"], settings(legacy.verifySignature)), /Ignore rules change/);
     assert.equal(git(installed, "rev-parse", "HEAD"), oldCommit);
     assert.deepEqual(readLock(installed), receipt);
     assertPreserved();
   }
-  await updater([...args, "--apply", "--yes", "--accept-protocol"], options);
+  await active.update([...args, "--apply", "--yes", "--accept-protocol"], options);
+  assert.equal(verifications, from === "1.18.1" ? 3 : 2, "The active updater must verify each candidate staging");
   assert.equal(git(installed, "rev-parse", "HEAD"), candidate);
   const upgraded = readLock(installed);
   assert.equal(upgraded.current.version, manifest.momm);
@@ -141,8 +155,7 @@ async function exerciseLedgerLifecycle({ source, fixture, from, manifest, candid
   assert.deepEqual(restored.installations, receipt.installations);
   assertLinks();
   assertPreserved();
-  assert.equal(signedCandidateVerified, !verifyCandidate);
-  return { from, candidate, apply: true, offline_rollback: true, files_and_permissions_preserved: true, signed_candidate_verified: signedCandidateVerified };
+  return { from, candidate, apply: true, offline_rollback: true, files_and_permissions_preserved: true, signed_candidate_verified: !verifyCandidate };
 }
 
 async function qualifyCandidate(from) {
@@ -174,7 +187,7 @@ async function qualifyCandidate(from) {
     };
     console.log(JSON.stringify(await checkLedgerLifecycle({ source, fixture, from, manifest, candidate, verifyCandidate })));
   } finally {
-    if (fs.realpathSync(fixture) === fixture && path.dirname(fixture) === tempRoot && path.basename(fixture).startsWith("momm-candidate-lifecycle-")) {
+    if (fs.existsSync(fixture) && fs.realpathSync(fixture) === fixture && path.dirname(fixture) === tempRoot && path.basename(fixture).startsWith("momm-candidate-lifecycle-")) {
       fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   }
