@@ -71,7 +71,7 @@ try {
   write(remote, "momm/SKILL.md", "# Fixture skill\n\nExplicit new protocol\n\n## Kept section\n\nsame text\n\n## Added section\n\nnew text\n");
   write(remote, "momm/scripts/multi-review.mjs", "const MOMM_VERSION = '1.1.0'; console.log('fixture dispatcher two');\n");
   write(remote, "versions.json", JSON.stringify({ momm: "1.1.0" }));
-  write(remote, ".gitignore", "# New release has different ignore rules\n");
+  write(remote, ".gitignore", "# New release has different ignore rules\nnew-cache/\n");
   const second = commit(remote, "fixture two");
   unsignedTag(remote, "momm-1.1.0");
   const release = { version: "1.1.0", tag: "momm-1.1.0", sha256: treeHash(remote, "HEAD"), hash_covers: "git-tree-blobs-excluding-versions/1", changes: ["Explicit protocol change"] };
@@ -396,6 +396,79 @@ try {
     assert.equal(fs.existsSync(path.join(stateDir(installed), "transaction.json")), false);
     fs.unlinkSync(path.join(installed, "user-cache/private.txt")); fs.rmdirSync(path.join(installed, "user-cache"));
   });
+  await test("ledger_stays_ignored_through_sibling_ignore_change_and_reverse_checkout", () => {
+    const repo = path.join(fixture, "preservation");
+    fs.mkdirSync(repo);
+    git(repo, "init");
+    write(repo, ".gitignore", ".ensemble_reviews/\nscratch/\n");
+    const original = commit(repo, "Ignore the fixture ledger");
+    write(repo, "sibling/.gitignore", "*.tmp\n");
+    write(repo, ".gitignore", ".ensemble_reviews/\nscratch/\nnew-cache/\n");
+    const safe = commit(repo, "Add unrelated ignore rules");
+    const relative = ".ensemble_reviews/review-log.jsonl";
+    write(repo, relative, '{"synthetic":true}\n');
+    const file = path.join(repo, relative);
+    if (process.platform !== "win32") fs.chmodSync(file, 0o640);
+    const before = fs.statSync(file);
+    const bytes = fs.readFileSync(file);
+    fs.appendFileSync(path.join(repo, ".git", "info", "exclude"), "\nprivate-local.txt\n");
+    const excludes = path.join(fixture, "user-excludes");
+    fs.writeFileSync(excludes, "private-global.txt\n");
+    git(repo, "config", "core.excludesFile", path.relative(repo, excludes));
+    write(repo, "private-local.txt", "synthetic local exclude\n");
+    write(repo, "private-global.txt", "synthetic global exclude\n");
+    write(repo, "new-cache/private.txt", "synthetic new evidence\n");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, repo, safe, original), /Refusing checkout/, "reverse direction would expose newer private files");
+    assert.equal(git(repo, "rev-parse", "HEAD"), safe);
+    assert.equal(fs.readFileSync(path.join(repo, "new-cache/private.txt"), "utf8"), "synthetic new evidence\n");
+    fs.unlinkSync(path.join(repo, "new-cache/private.txt"));
+    fs.rmdirSync(path.join(repo, "new-cache"));
+    const nested = path.join(repo, "scratch");
+    fs.mkdirSync(nested);
+    git(nested, "init");
+    write(nested, "synthetic.txt", "synthetic ignored repository\n");
+    const nestedCommit = commit(nested, "Ignored checkout");
+    if (process.platform !== "win32") write(repo, ".ensemble_reviews/a:b", "synthetic POSIX file with a colon\n");
+    updater.assertIgnoredFilesPreserved(repo, repo, safe, original);
+    git(repo, "checkout", "--no-overwrite-ignore", "--detach", original);
+    updater.assertIgnoredFilesPreserved(repo, repo, original, safe);
+    git(repo, "checkout", "--no-overwrite-ignore", "--detach", safe);
+    const after = fs.statSync(file);
+    assert.deepEqual(fs.readFileSync(file), bytes);
+    assert.equal(after.mode, before.mode);
+    assert.equal(git(nested, "rev-parse", "HEAD"), nestedCommit);
+    if (before.ino) assert.equal(after.ino, before.ino, "the private file stays the same filesystem object");
+    assert.equal(git(repo, "status", "--porcelain"), "");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, repo, safe, "a".repeat(40)), /could not verify/);
+
+    // Compute blocked targets in another checkout. Never materialize them over the private fixture.
+    const targets = path.join(fixture, "preservation-targets");
+    git(fixture, "clone", repo, targets);
+    git(targets, "checkout", "--detach", safe);
+    git(targets, "mv", ".gitignore", "ignore-notes.txt");
+    const renamed = commit(targets, "Remove ignore coverage through rename");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, targets, safe, renamed), /could not verify/);
+    git(targets, "checkout", "--detach", safe);
+    write(targets, ".gitignore", ".ensemble_reviews/*\n!.ensemble_reviews/.gitignore\nscratch/\nnew-cache/\n");
+    write(targets, ".ensemble_reviews/.gitignore", "!review-log.jsonl\n");
+    const negated = commit(targets, "Reinclude a private file through nested rules");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, targets, safe, negated), /could not verify/);
+    git(targets, "checkout", "--detach", safe);
+    write(targets, "sibling/.gitignore", "*.tmp\n*.bak\n");
+    write(targets, relative, "public fixture collision\n");
+    git(targets, "add", "-f", "--", relative);
+    const collision = commit(targets, "Track a formerly ignored path");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, targets, safe, collision), /could not verify/);
+    git(targets, "checkout", "--detach", safe);
+    write(targets, "sibling/.gitignore", "*.tmp\n*.bak\n");
+    write(targets, ".ensemble_reviews", "public fixture obstructs the directory\n");
+    git(targets, "add", "-f", "--", ".ensemble_reviews");
+    const ancestor = commit(targets, "Track the parent as a file");
+    assert.throws(() => updater.assertIgnoredFilesPreserved(repo, targets, safe, ancestor), /could not verify/);
+    assert.deepEqual(fs.readFileSync(file), bytes);
+    assert.equal(fs.statSync(file).mode, before.mode);
+    assert.equal(git(repo, "rev-parse", "HEAD"), safe);
+  });
   await test("pre_checkout_failure_preserves_attached_branch", async () => {
     const branch = git(installed, "symbolic-ref", "--short", "HEAD");
     // A ref lock used to cause this failure; since 1.17.1 (R8) a lock is refused before the transaction starts.
@@ -413,6 +486,30 @@ try {
     await assert.rejects(update(["--repo", installed, "--apply", "--yes", "--accept-protocol"], { ...deps, reinstall: () => { if (++attempts === 1) throw new Error("fixture relink failure"); } }), /Previous installation restored/);
     assert.equal(git(installed, "rev-parse", "HEAD"), first); assert.equal(attempts, 2);
     assert.equal(fs.existsSync(path.join(stateDir(installed), "transaction.json")), false);
+  });
+  await test("failed_apply_preserves_new_private_data_and_keeps_recovery_retryable", async () => {
+    const cache = path.join(installed, "new-cache");
+    const held = path.join(fixture, "held-new-cache");
+    const journal = path.join(stateDir(installed), "transaction.json");
+    try {
+      await assert.rejects(update(["--repo", installed, "--apply", "--yes", "--accept-protocol"], {
+        ...deps, reinstall() {
+          assert.equal(git(installed, "rev-parse", "HEAD"), second);
+          write(installed, "new-cache/private.txt", "new synthetic private data");
+          throw new Error("synthetic installer failure");
+        },
+      }), /Automatic recovery incomplete: .*Refusing checkout.*keep the journal/);
+      assert.equal(git(installed, "rev-parse", "HEAD"), second);
+      assert.equal(readLock(installed).current.commit, first);
+      assert.equal(JSON.parse(fs.readFileSync(journal, "utf8")).candidate, second);
+      assert.equal(fs.readFileSync(path.join(cache, "private.txt"), "utf8"), "new synthetic private data");
+    } finally {
+      if (fs.existsSync(cache)) fs.renameSync(cache, held);
+      if (fs.existsSync(journal)) await command(["--rollback", "--yes"]);
+    }
+    assert.equal(git(installed, "rev-parse", "HEAD"), first);
+    assert.equal(fs.existsSync(journal), false);
+    assert.equal(fs.readFileSync(path.join(held, "private.txt"), "utf8"), "new synthetic private data");
   });
   await test("post_relink_wrong_commit_is_not_success", async () => {
     await assert.rejects(update(["--repo", installed, "--apply", "--yes", "--accept-protocol"], { ...deps, reinstall: () => { git(installed, "checkout", "--detach", first); } }), /Checkout changed during harness replay/);

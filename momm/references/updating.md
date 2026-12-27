@@ -14,6 +14,48 @@ verified 1.15.1-or-newer clone and invoke its updater with `--repo <existing-clo
 preview and obtain explicit apply/protocol consent, retaining the saved scopes.
 See [release-1.15.1.md](release-1.15.1.md). Do not bypass verification or retag 1.15.0.
 
+## Keep a private ledger during upgrade and rollback
+
+Leave `.ensemble_reviews/` in place. An update changes the skills checkout and
+replays its saved installation links. It does not move the ledger, change its
+permissions, or relocate evidence stored outside the clone.
+
+For **1.18.2 → 1.18.3**, run the ordinary preview and apply commands below with
+`--version 1.18.3` once the signed release is public. This upgrade does not
+change the tracked ignore rules from 1.18.2, so it can use the existing updater
+with the ledger in place.
+
+For **1.18.1 → 1.18.3** with a ledger inside the skills clone, the old updater
+can stop because a sibling skill changed its ignore rules. Prepare the released
+1.18.3 with the [trusted bootstrap](bootstrap.md) in a separate directory. Use
+its verified updater for the existing clone. Replace the quoted paths with
+absolute paths and inspect the preview before applying:
+
+```text
+node "<trusted-bootstrap.mjs>" --prepare --version 1.18.3 --destination "<separate-directory>"
+node "<separate-directory>/momm/scripts/update.mjs" --repo "<existing-clone>" --version 1.18.3 --dry-run
+node "<separate-directory>/momm/scripts/update.mjs" --repo "<existing-clone>" --version 1.18.3 --apply --accept-protocol
+```
+
+To return to the saved release, use the 1.18.3 updater with `--rollback` and the
+same `--repo` when running from the separate directory. Rollback uses the locally
+retained release. Keep the prepared directory separate from the existing clone
+and from skill discovery directories.
+
+When tracked ignore rules change, the 1.18.3 updater checks the target rules
+before checkout. If it cannot confirm that existing ignored files will remain
+ignored and that checkout will leave them in place, it stops. Keep the ledger
+private and check the rules before trying again. Do not stage or force-add it.
+
+If recovery stops because the older rules would expose files created under the
+newer release, keep the recovery journal. Leave the checkout alone until you can
+identify those files. You can move just those files or that directory into an
+owner-only location outside the clone on the same volume. Check ownership,
+permissions and contents there before retrying the retained rollback command.
+Restore files inside the clone only after checking that the restored release
+ignores them. A ledger that is already covered by the older rules can stay where
+it is.
+
 Run commands from the permanent skills clone. `multi-review.mjs update` is a
 separate command, not a review: it does not collect source or contact reviewers.
 

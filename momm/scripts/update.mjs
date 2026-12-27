@@ -583,8 +583,104 @@ export function policySummary(root, from, to) {
   } else lines.push("  momm/SKILL.md: not changed.");
   return lines.join("\n");
 }
+function nulRecords(raw) {
+  if (!raw) return [];
+  if (!raw.endsWith("\0") || raw.includes("\uFFFD")) throw new Error("Unrecognized Git path listing");
+  const records = raw.slice(0, -1).split("\0");
+  if (records.some(record => !record)) throw new Error("Empty Git path record");
+  return records;
+}
+
+function checkedGitPath(name) {
+  const parts = name.split("/");
+  if (parts.some(p => !p || p === "." || p === ".." || p.toLowerCase() === ".git")) {
+    throw new Error("Ambiguous Git path");
+  }
+  if (process.platform === "win32" && parts.some(p => /[ .]$|[\\:<>"|?*\x00-\x1f]|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(p))) {
+    throw new Error("Ambiguous Windows path");
+  }
+  return parts;
+}
+
+const ignoreFileName = name => name.split("/").at(-1);
+const isIgnoreFile = name => ignoreFileName(name).toLowerCase() === ".gitignore";
+const collisionKey = name => name.normalize("NFC").toLowerCase();
+
+// Compare paths, not private file contents. Git supplies the target ignore semantics in a
+// disposable worktree containing only verified ignore rules. The installed Git
+// directory and configuration supply the excludes which persist across checkout.
+export function assertIgnoredFilesPreserved(root, objects, before, target) {
+  if (!COMMIT.test(before) || !COMMIT.test(target)) throw new Error("Invalid preservation reference");
+  if (before === target) return;
+  try {
+    const changed = nulRecords(run("git", ["diff", "--no-renames", "--name-only", "-z", before, target], objects));
+    if (!changed.some(isIgnoreFile)) return;
+    const ignored = nulRecords(run("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], root));
+    if (!ignored.length) return;
+    const gitDir = git(root, "rev-parse", "--absolute-git-dir");
+    const ignoreCase = git(root, "config", "--bool", "--default", "false", "--get", "core.ignoreCase") === "true";
+    const configuredExcludes = run("git", ["config", "--path", "--default", "", "--get", "core.excludesFile"], root).replace(/\r?\n$/, "");
+    const ignoreConfig = configuredExcludes && !path.isAbsolute(configuredExcludes)
+      ? ["-c", `core.excludesFile=${path.resolve(root, configuredExcludes)}`] : [];
+    const rules = [];
+    const targetPaths = new Set();
+    const targetNonDirectories = new Set();
+    for (const entry of nulRecords(run("git", ["ls-tree", "-r", "-t", "-z", target], objects))) {
+      const row = /^(\d{6}) (blob|tree|commit) ([a-f0-9]{40,64})\t([^]*)$/.exec(entry);
+      if (!row) throw new Error("Unrecognized target tree record");
+      const [, mode, kind, oid, name] = row;
+      const parts = checkedGitPath(name);
+      targetPaths.add(collisionKey(name));
+      if (kind !== "tree") targetNonDirectories.add(collisionKey(name));
+      if (ignoreFileName(name) === ".gitignore" || (ignoreCase && isIgnoreFile(name))) {
+        if (kind !== "blob" || !["100644", "100755"].includes(mode) || parts.at(-1) !== ".gitignore") {
+          throw new Error("Target ignore rule is not an unambiguous regular file");
+        }
+        rules.push({ parts, oid });
+      }
+    }
+    for (const name of ignored) {
+      // Git represents an ignored nested repository as a directory path ending in /.
+      // Preserve that spelling for check-ignore, but compare the directory itself for collisions.
+      const relative = name.endsWith("/") ? name.slice(0, -1) : name;
+      const parts = checkedGitPath(relative);
+      if (targetPaths.has(collisionKey(relative))) throw new Error("A private path overlaps the target tree");
+      for (let depth = 1; depth < parts.length; depth++) {
+        if (targetNonDirectories.has(collisionKey(parts.slice(0, depth).join("/")))) {
+          throw new Error("A private path overlaps a target file or submodule");
+        }
+      }
+    }
+    const tempRoot = fs.realpathSync(os.tmpdir());
+    const view = fs.mkdtempSync(path.join(tempRoot, "momm-ignore-check-"));
+    try {
+      for (const { parts, oid } of rules) {
+        const file = path.join(view, ...parts);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, run("git", ["cat-file", "blob", oid], objects, { encoding: null }), { flag: "wx" });
+      }
+      const stillIgnored = new Set(nulRecords(run("git", [
+        `--git-dir=${gitDir}`, `--work-tree=${view}`, ...ignoreConfig, "check-ignore", "--no-index", "-z", "--stdin",
+      ], view, { input: Buffer.from(ignored.join("\0") + "\0") })));
+      if (stillIgnored.size !== ignored.length || ignored.some(name => !stillIgnored.has(name))) {
+        throw new Error("The target ignore rules would expose a private path");
+      }
+    } finally {
+      const resolved = fs.realpathSync(view);
+      if (resolved !== view || path.dirname(resolved) !== tempRoot || !path.basename(resolved).startsWith("momm-ignore-check-")) {
+        throw new Error("Unexpected ignore-check directory");
+      }
+      fs.rmSync(resolved, { recursive: true, force: true });
+    }
+  } catch {
+    // Git diagnostics can contain private path names. Do not put them in updater logs.
+    throw new Error("Ignore rules change and MOMM could not verify that local ignored files stay private. Refusing checkout of the requested version. If retrying recovery, keep the journal and follow the private-ledger instructions in the update guide.");
+  }
+}
+
 function checkout(root, commit) {
   if (!COMMIT.test(commit)) throw new Error("Invalid recovery commit");
+  assertIgnoredFilesPreserved(root, root, git(root, "rev-parse", "HEAD"), commit);
   git(root, "-c", "core.hooksPath=", "checkout", "--no-overwrite-ignore", "--detach", commit);
 }
 function assertInstalled(root, expected) {
@@ -977,6 +1073,7 @@ export async function update(argv, dependencies = {}) {
     if (treeHash(root, previous.current.commit) !== previous.current.tree_sha256) throw new Error("Retained rollback object failed integrity verification");
     log(`Offline rollback to ${previous.current.version}, commit ${previous.current.commit}; original harnesses: ${previous.targets.join(", ") || "custom"}. No release download.`);
     await consent(o, "Restore this installation?");
+    assertIgnoredFilesPreserved(root, root, actualHead, previous.current.commit);
     if (!journal) writeJSON(journalFile, { schema: "momm-transaction/1", before: previous, from: lock.current, stage: "rollback" });
     // Secure the inventory helper before the checkout below removes it: an older release has none, and a
     // receipt written by an older updater retained none (1.16.1 lifecycle gate, runs 36354776934, 36358518929).
@@ -1054,9 +1151,9 @@ export async function update(argv, dependencies = {}) {
       if (fs.existsSync(journalFile)) throw new Error('An interrupted update appeared during preview; recover before applying.');
       refuseGitLocks(root, "Then repeat the command that was refused."); // one may have appeared during the preview
       clean(root);
-      const ignoreRulesChanged = run("git", ["diff", "--name-only", "-z", "refs/momm/installed", commit], temp).split("\0").some(name => name === ".gitignore" || name.endsWith("/.gitignore"));
-      if (ignoreRulesChanged && run("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], root)) throw new Error("Ignore rules change while local ignored files exist. Move those files outside this skills clone yourself and retry. Nothing checked out; private files and recovery remain intact.");
-      if (git(root, "rev-parse", "HEAD") !== git(temp, "rev-parse", "refs/momm/installed")) throw new Error("Checkout changed during preview; repeat the update.");
+      const installedCommit = git(temp, "rev-parse", "refs/momm/installed");
+      if (git(root, "rev-parse", "HEAD") !== installedCommit) throw new Error("Checkout changed during preview; repeat the update.");
+      assertIgnoredFilesPreserved(root, temp, installedCommit, commit);
       if (JSON.stringify(readLock(root)) !== JSON.stringify(lock)) throw new Error("Installation receipt changed during preview; repeat the update.");
       const before = { ...lock, previous: null, current: { ...lock.current, ...current(root), tree_sha256: treeHash(root, "HEAD") } };
       // Retain a stable local reference; Git GC must not discard rollback data.

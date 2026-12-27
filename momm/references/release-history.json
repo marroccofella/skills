@@ -298,5 +298,12 @@
       "matrix_run": "52029154216",
       "signing_run": "52035739361"
     }
+  },
+  {
+    "version": "1.18.3",
+    "kind": "version-notes",
+    "source_url": "https://github.com/marroccofella/skills/releases/tag/momm-1.18.3",
+    "notes_path": "momm/references/release-1.18.3.md",
+    "summary": "Private ledger preservation during signed upgrades and offline rollback, with a verified updater bridge for 1.18.1."
   }
 ]

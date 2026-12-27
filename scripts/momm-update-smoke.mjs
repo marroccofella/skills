@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {git, run, treeHash, verifySignature, update, readLock, provenance} from '../momm/scripts/update.mjs';
+import {git, treeHash, verifySignature, update, readLock, provenance} from '../momm/scripts/update.mjs';
+import {checkLedgerLifecycle, installFixtureLinks} from './momm-ledger-lifecycle.mjs';
 
 const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [tag, ...extra] = process.argv.slice(2);
@@ -21,13 +22,14 @@ const release = manifest.momm_releases.find(r => r.tag === tag);
 assert.equal(release?.version, manifest.momm);
 assert.equal(release.hash_covers, 'git-tree-blobs-excluding-versions/1');
 assert.equal(treeHash(source, tag), release.sha256);
-const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'momm-signed-smoke-'));
+const tempRoot = fs.realpathSync(os.tmpdir());
+const fixture = fs.mkdtempSync(path.join(tempRoot, 'momm-signed-smoke-'));
 try {
   const installed = path.join(fixture, 'installed'), harness = path.join(fixture, 'harness');
   git(fixture, 'clone', '--no-checkout', '--no-hardlinks', source, installed);
   verifySignature(installed, tag, 'stable');
   git(installed, 'checkout', '--detach', tag);
-  run(process.execPath, ['install.mjs', '--custom-dir', harness, '--skills', 'momm'], installed);
+  installFixtureLinks(installed, harness);
   const before = readLock(installed), refs = git(installed, 'show-ref');
   const options = {remote: source, manifest: async () => manifest, log: () => {}};
   await update(['--repo', installed, '--version', release.version, '--dry-run'], options);
@@ -40,7 +42,15 @@ try {
   assert.equal(provenance(installed).release_verified, true);
   assert.deepEqual(after.installations, before.installations);
   assert.equal(fs.realpathSync(path.join(harness, 'momm')), fs.realpathSync(path.join(installed, 'momm')));
-  console.log(JSON.stringify({passed: true, version: release.version, commit, genuine_signature_preview_and_apply: true}));
+  const ledgerLifecycle = [];
+  if (release.version === '1.18.3') {
+    for (const from of ['1.18.1', '1.18.2']) {
+      ledgerLifecycle.push(await checkLedgerLifecycle({source, fixture, from, manifest, candidate: commit}));
+    }
+  }
+  console.log(JSON.stringify({passed: true, version: release.version, commit, genuine_signature_preview_and_apply: true, ...(ledgerLifecycle.length ? {ledger_lifecycle: ledgerLifecycle} : {})}));
 } finally {
-  if (path.dirname(fixture) === os.tmpdir() && path.basename(fixture).startsWith('momm-signed-smoke-')) fs.rmSync(fixture, {recursive: true, force: true});
+  if (fs.realpathSync(fixture) === fixture && path.dirname(fixture) === tempRoot && path.basename(fixture).startsWith('momm-signed-smoke-')) {
+    fs.rmSync(fixture, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+  }
 }

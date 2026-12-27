@@ -1,8 +1,19 @@
 {
   "_comment": "Source of truth for published skill versions. Skills read this (cached daily, fail-silent) to tell users when an update is available. Bump the entry whenever you bump a skill's version.",
-  "momm": "1.18.2",
+  "momm": "1.18.3",
   "momm_release_schema": "momm-releases/1",
   "momm_releases": [
+    {
+      "version": "1.18.3",
+      "tag": "momm-1.18.3",
+      "changes": [
+        "The updater checks incoming ignore rules so private ledgers can remain in place through upgrade and rollback.",
+        "If the target would expose or overwrite an ignored path, the updater stops before checkout. Existing files stay in place with their permissions.",
+        "The update guide documents the signed bridge for 1.18.1 and the ordinary updater path for 1.18.2."
+      ],
+      "sha256": "b5c990699761429ccb32ad81df7371a49a4a6f3b26bc3ebb6d2aaa34c74cc655",
+      "hash_covers": "git-tree-blobs-excluding-versions/1"
+    },
     {
       "version": "1.18.2",
       "tag": "momm-1.18.2",
