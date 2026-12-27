@@ -1,12 +1,25 @@
-# MOMM 1.18.2 release candidate
+# MOMM 1.18.2
 
-The published stable release remains 1.18.1.
+MOMM 1.18.2 is the signed stable release. It adds guided reviewer setup, compatibility with current Copilot session events, and clearer review evidence and diagnostics.
 
-- The merged onboarding work guides users through discovery, installation, provider sign-in and explicit sample verification. It shows progress and recovery actions for installer runs. `node install.mjs` now also installs any missing standard reviewer programs with each vendor's own installer. `--links-only` skips that, and `--dry-run` shows the commands first.
-- Copilot recognises additional session metadata, including custom-agent inventory. Unknown events, inventory errors and unsuccessful terminal results still fail closed. An instruction update requires a fresh completed answer. Copilot CLI 1.0.129's managed-settings notice is accepted only when Copilot says it resolved those settings.
-- A rejected text scope entry names its zero-based index and whether the quote, assessment or both failed. It does not echo those fields or change what qualifies for a vote.
-- A quote copied from one side of a diff now follows the same rule as any other quote: whitespace runs and typographic look-alikes are set aside, and every other character must match. Removed and added lines still cannot be mixed, and a quote cannot cross hunks. This applies to every reviewer.
-- A Bumbler that is sent a diff with deleted lines also gets the code after the change, worked out from the diff itself and kept in the untrusted part of the prompt. Diffs whose line counts do not add up, and views over 20 KB, are sent without it. Other reviewers' prompts are unchanged.
-- The governor records decisions by stable item ID. The ledger separates unresolved findings, deferrals and damaged rows. Review summaries show coverage and the first recovery step.
+## Install or upgrade
 
-An endpoint timeout and an invalid model answer are separate outcomes. A correct observation in a rejected answer does not qualify that reviewer for quorum.
+Follow the [official installation and upgrade guide](https://marroccofella.github.io/skills/momm/install). For an existing verified checkout, run this preview from the skills clone before applying the upgrade.
+
+```text
+node momm/scripts/multi-review.mjs update --dry-run
+```
+
+After reviewing the preview, run `node momm/scripts/multi-review.mjs update --apply`. Add `--accept-protocol` only if you accept the protocol changes shown in the preview.
+
+**Installer behavior change.** The standard installer can now install missing reviewer CLIs using the providers' own installers. The standard set is Codex, Claude Code, GitHub Copilot, Antigravity, and Grok. Preview with `--dry-run`, or use `--links-only` to link skills without installing reviewer CLIs. Account sign-in remains a separate step.
+
+## What changed
+
+- Setup Center guides reviewer discovery, installation, sign-in, and verification with a synthetic sample. It shows installer progress and recovery actions. Windows maintenance resolves the installed Grok executable and directs desktop-bundled Codex updates to the desktop app's update channel. Antigravity eligibility failures show fixed guidance without repeating provider continuation links.
+- Copilot recognizes additional session metadata, including custom-agent inventory and successful managed-settings notices. Unknown events, inventory errors, and unsuccessful terminal results still fail validation. An instruction update requires a fresh completed answer.
+- Scope validation identifies the text entry and field that failed. Reviewers may quote one side of a diff hunk with or without its line markers. Quotes still have to match the source under the documented rules. They cannot combine removed and added lines or cross hunks.
+- A Bumbler is a reviewer backed by a model you run locally or on your private network. When a diff removes lines, MOMM can also show Bumblers the code after the change. MOMM omits that extra view if the diff counts do not match or the view exceeds 20 KB.
+- New governor decisions bind to stable item IDs. The ledger lists unresolved findings, deferrals, and damaged decision rows separately. It can preview historical decision repairs without modifying the original records. Review summaries show coverage and the first recovery step.
+
+A reviewer timeout and a response that fails validation are recorded separately. A rejected response does not count toward review quorum.

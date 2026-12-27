@@ -1,6 +1,6 @@
 # MOMM Roadmap — alignment record
 
-1.18.2 candidate, qualification pending. The governor can record a decision by
+1.18.2 was released on 27 December 2026. The governor can record a decision by
 stable item ID. The ledger separates outstanding findings from damaged decision
 rows and previews historical repairs. The governor summary leads with local
 checks, external coverage, and pending findings. The ledger flags acceptance
@@ -197,8 +197,9 @@ issuer registration, native activation, backend release observer or reviewer-poo
 eligibility is inferred. The issued-key shadow worker remains separate and disabled.
 
 **Published manifest version:** `versions.json` (`momm`) names the current release.
-Today they say **1.18.2** for publication after qualification. Stable is **1.18.1**, signed tag `momm-1.18.1`,
-released on 4 November 2026 after exact-main CI and six hosted lifecycle cells passed.
+Today they say **1.18.2**. Stable is **1.18.2**, signed tag `momm-1.18.2`.
+The exact publication commit passed [main CI](https://github.com/marroccofella/skills/actions/runs/52029154216)
+and the [signed release workflow](https://github.com/marroccofella/skills/actions/runs/52035739361).
 1.17.4 was folded into 1.18.0 and has no tag of its own. Nothing else
 in this file gets to say "current". Website notes live in
 [references/site-changelog.md](references/site-changelog.md).
