@@ -301,9 +301,16 @@
   },
   {
     "version": "1.18.3",
-    "kind": "version-notes",
+    "kind": "release",
     "source_url": "https://github.com/marroccofella/skills/releases/tag/momm-1.18.3",
     "notes_path": "momm/references/release-1.18.3.md",
-    "summary": "Private ledger preservation during signed upgrades and offline rollback, with a verified updater bridge for 1.18.1."
+    "summary": "Private ledger preservation during signed upgrades and offline rollback, with a verified updater bridge for 1.18.1.",
+    "tag": "momm-1.18.3",
+    "published_date": "2026-12-27T15:42:15Z",
+    "verification": {
+      "revision": "ef81edb15255590aebd9d81c9e8d290cacd11416",
+      "matrix_run": "52123459899",
+      "signing_run": "52131293544"
+    }
   }
 ]
