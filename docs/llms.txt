@@ -1,0 +1,12 @@
+# 42.uk agent skills
+
+> MOMM (Mixture of Model Modality) coordinates code reviews across AI coding tools. The driving agent verifies findings and records decisions locally. Selected providers receive review input. Use existing CLI account sessions.
+
+- [MOMM overview](https://marroccofella.github.io/skills/momm/)
+- [Install or upgrade a signed release](https://marroccofella.github.io/skills/momm/install.html)
+- [Review protocol and supported tools](https://github.com/marroccofella/skills/blob/main/momm/SKILL.md)
+- [Reproducible defect examples](https://marroccofella.github.io/skills/momm/replay.html)
+- [Public evidence and limitations](https://marroccofella.github.io/skills/momm/evidence.html)
+- [Releases](https://github.com/marroccofella/skills/releases)
+- [All agent skills](https://github.com/marroccofella/skills)
+- [Research and workflows](https://42.uk/)

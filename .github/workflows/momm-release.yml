@@ -34,6 +34,7 @@ jobs:
       contents: write
       actions: read
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -243,6 +244,20 @@ jobs:
           node momm/scripts/second-look.test.mjs
           node myrepo/scripts/publish.mjs --self-test
           test -z "$(git status --porcelain)"
+      - name: Build the standalone MOMM source download
+        if: inputs.mode == 'stable'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node scripts/momm-download.mjs --test
+          node scripts/momm-download.mjs "$RUNNER_TEMP/momm-download" "$VERSION" "$GITHUB_SHA"
+      - name: Sign download provenance
+        if: inputs.mode == 'stable'
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/momm-download/momm-${{ inputs.version }}.zip
+          create-storage-record: false
       - name: Install pinned signer in the release runner
         run: go install github.com/sigstore/gitsign@v0.17.1
       - name: Sign, verify and publish immutable tags
@@ -250,6 +265,7 @@ jobs:
           MOMM_RELEASE_VERSION: ${{ inputs.version }}
           MOMM_RELEASE_MODE: ${{ inputs.mode }}
           GITSIGN_TOKEN_PROVIDER: github-actions
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -283,12 +299,32 @@ jobs:
           done
           if [[ "$MOMM_RELEASE_MODE" == stable ]]; then
             node scripts/momm-update-smoke.mjs "$tag"
+            zip="$RUNNER_TEMP/momm-download/$tag.zip"
+            test -s "$PROVENANCE_BUNDLE"
+            cp "$PROVENANCE_BUNDLE" "$zip.jsonl"
+            verify_download() {
+              gh attestation verify "$1" --bundle "$1.jsonl" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/momm-release.yml" \
+                --deny-self-hosted-runners --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+              (cd "$(dirname "$1")" && sha256sum "$tag.zip" | cmp - "$tag.zip.sha256")
+            }
+            verify_download "$zip"
           fi
           git push --atomic origin "${pushes[@]}"
           if [[ "$MOMM_RELEASE_MODE" == stable ]]; then
-            if gh release view "$tag" --json tagName,isDraft,isPrerelease > "$RUNNER_TEMP/momm-existing-release.json"; then
+            if gh release view "$tag" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/momm-existing-release.json"; then
               node -e 'const r=require(process.env.RUNNER_TEMP+"/momm-existing-release.json");if(r.tagName!=="momm-"+process.env.MOMM_RELEASE_VERSION||r.isDraft||r.isPrerelease)throw new Error("Existing release does not match stable publication");'
+              if jq -e '.assets | length == 0' "$RUNNER_TEMP/momm-existing-release.json" >/dev/null; then
+                gh release upload "$tag" "$zip" "$zip.sha256" "$zip.jsonl"
+              fi
             else
-              gh release create "$tag" --verify-tag --title "MOMM $MOMM_RELEASE_VERSION" --notes-file "momm/references/release-$MOMM_RELEASE_VERSION.md"
+              gh release create "$tag" "$zip" "$zip.sha256" "$zip.jsonl" --verify-tag --title "MOMM $MOMM_RELEASE_VERSION" --notes-file "momm/references/release-$MOMM_RELEASE_VERSION.md"
             fi
+            # Never overwrite a published asset, including on retry.
+            check="$RUNNER_TEMP/published-download"
+            mkdir "$check"
+            gh release download "$tag" --dir "$check" --pattern "$tag.zip" --pattern "$tag.zip.sha256" --pattern "$tag.zip.jsonl"
+            # Recompression can change bytes. Verify the published ZIP against
+            # its own signed bundle, pinned to this workflow and source commit.
+            verify_download "$check/$tag.zip"
           fi
