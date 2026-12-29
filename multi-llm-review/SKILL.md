@@ -17,4 +17,4 @@ This skill was renamed to **momm** (Mixture of Model Modality) on 2026-08-17.
 
   Then delete your old `multi-llm-review` skill links.
 
-This alias directory will be removed in a future release.
+Existing discovery links and script paths remain supported during migration. The forwarding implementation lives in [MOMM legacy compatibility](../momm/legacy/multi-llm-review/README.md).

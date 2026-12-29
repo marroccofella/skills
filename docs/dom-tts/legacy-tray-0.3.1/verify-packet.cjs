@@ -25,11 +25,13 @@ for (const entry of manifest.files) {
   checked++;
 }
 const originals = JSON.parse(fs.readFileSync(path.join(root, 'original-source-hashes.json'), 'utf8').replace(/^\uFEFF/, ''));
-const sanitized = new Set(['scripts/export-distribution.ps1', 'scripts/install-dom-tts.ps1']);
+const documentedChanges = new Set(['scripts/export-distribution.ps1', 'scripts/install-dom-tts.ps1']);
+const patchedLockHash = '2bb999859cf64eac34650005a37beabe13e9698791d9c2e6a2e75ee92db14f25'; // Dependabot PR #84, documented in SANITIZATION.md.
 for (const entry of originals) {
   const hash = published.get('source/' + entry.path);
   if (!hash) throw new Error(`Missing original source: ${entry.path}`);
-  if (!sanitized.has(entry.path) && hash !== entry.originalSha256) throw new Error(`Undocumented source change: ${entry.path}`);
+  const expectedHash = entry.path === 'package-lock.json' ? patchedLockHash : entry.originalSha256;
+  if (!documentedChanges.has(entry.path) && hash !== expectedHash) throw new Error(`Undocumented source change: ${entry.path}`);
 }
 const settings = JSON.parse(fs.readFileSync(path.join(root, 'source/assets/settings.json'), 'utf8'));
 for (const key of ['watchCodex', 'watchOpenClaw', 'watchAgentLab', 'speakStartup']) {
