@@ -36,6 +36,18 @@ async function report(grok = {code:0,stdout:'{}'}, grokPath = 'grok') {
   vm.runInContext(source.slice(start,end)+'\nfetchJson=async()=>({version:"1.0.0"}); this.core={maintenanceReport,compareVersions};',context);
   return {value:await context.core.maintenanceReport('codex'),calls,compare:context.core.compareVersions};
 }
+await test('native updater clears previous activity only after a decision', async()=>{
+  const app=fs.readFileSync(new URL('../assets/setup-ui/app.js',import.meta.url),'utf8');
+  let listener,receipt;
+  const nodes={};
+  const querySelector=id=>nodes[id]??={innerHTML:'old',textContent:'old'};
+  const code=app.slice(app.indexOf("standardNativeButton?.addEventListener('click'")).split('\n});')[0]+'\n});';
+  vm.runInNewContext(code,{standardNativeButton:{addEventListener:(type,fn)=>listener=fn},document:{querySelector},launchAction:async()=>receipt,standardBatchProgress:{},ACTION_LABELS:{},ACTION_REASONS:{}});
+  for(receipt of [null,{status:'launch_requested'},{status:'blocked'}]){
+  const a=querySelector('#standard-update-activity'),e=querySelector('#standard-update-elapsed');
+  a.innerHTML=e.textContent='old';await listener();assert.equal(a.innerHTML,receipt?'':'old');assert.equal(e.textContent,receipt?'':'old');
+  }
+});
 await test('inventory includes the controller version without self review',async()=>{const r=await report();assert.equal(r.value.cli_updates.length,6);assert.equal(r.value.cli_updates.find(x=>x.agent==='codex').current,'1.0.0');assert(r.calls.includes('other'));});
 await test('Grok maintenance works with a resolved executable outside PATH',async()=>{
   const r=await report({code:0,stdout:'{"latestVersion":"1.0.0","updateAvailable":false}'},'C:/fixture/.grok/bin/grok.exe');
@@ -656,11 +668,11 @@ await test('protected reviewer settings return a dashboard status and still refu
   const probe=await handler({},true,stubs).serve({...request,url:'/api/bumblers/probe?name=bee',method:'GET'},{});
   assert.equal(probe.status,409,'a probe refusal must be distinct from successful probe output');
   assert.match(probe.value.note,/reviewer settings/i);
-  for(const [code,status] of [['registry_busy',409],['invalid_state',400],['unsupported_schema',400]]){
+  for(const [code,status] of [['registry_busy',409],['invalid_state',409],['invalid_configuration',409],['unsupported_schema',409],['EACCES',200],['EPERM',200]]){
     const serve=handler({},true,{reviewerRegistryStore:()=>({snapshot:fail(code)})}).serve;
     const result=await serve({...request,url:'/api/reviewers',method:'GET'},{});
     assert.equal(result.status,status);
-    assert.equal(result.value.code,code);
+    assert.equal(result.value.code,code==='registry_busy'?code:status===200?'private_store_unavailable':'reviewer_settings_invalid');
     assert.doesNotMatch(result.value.error,/hidden/);
   }
   const damaged=handler({},true,{listBumblers:fail('BUMBLER_SETTINGS_INVALID')}).serve;

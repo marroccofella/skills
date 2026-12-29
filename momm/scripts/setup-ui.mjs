@@ -1703,12 +1703,13 @@ function createServer() {
         return sendJson(response,result.status,result.value);
       }
       const savedSettingsProblem = error => {
-        if (['BUMBLER_SETTINGS_REFUSED','MOMM_EVIDENCE_PERMISSIONS','MOMM_EVIDENCE_LOCATION','invalid_store'].includes(error?.code)) return {
+        if (['BUMBLER_SETTINGS_REFUSED','MOMM_EVIDENCE_PERMISSIONS','MOMM_EVIDENCE_LOCATION','invalid_store','EACCES','EPERM'].includes(error?.code)) return {
           storage_status: 'unavailable',
           code: 'private_store_unavailable',
           error: 'Private reviewer settings could not be opened safely. See Reviewer settings recovery in the getting started guide, then refresh.',
         };
-        if (['BUMBLER_SETTINGS_INVALID','reviewer_settings_invalid'].includes(error?.code)) return {
+        if (['BUMBLER_SETTINGS_INVALID','reviewer_settings_invalid'].includes(error?.code)
+            || (request.method === 'GET' && ['invalid_configuration','invalid_state','unsupported_schema'].includes(error?.code))) return {
           storage_status: 'invalid',
           code: 'reviewer_settings_invalid',
           error: 'Saved reviewer settings could not be parsed or validated. Keep a private backup before repairing the settings, then refresh.',

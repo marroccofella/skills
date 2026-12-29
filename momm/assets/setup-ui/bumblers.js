@@ -6,7 +6,7 @@
   function storageFailure(response,value,write){
     const status=value?.storage_status;
     if(typeof status!=='string'||!Object.hasOwn(storageCodes,status)||value.code!==storageCodes[status]||typeof value.error!=='string')return null;
-    return response.status===(status==='unavailable'&&!write?200:409)?status:null;
+    return ((!write&&response.status===200)||response.status===409)?status:null;
   }
   const routes=['codex','claude','antigravity','copilot','grok','gemini'];
   root.innerHTML=`<div class="panel-head"><div><h2>Local and team model reviewers</h2><p>Check a trusted Bumbler endpoint and choose its model.</p></div></div>
@@ -78,8 +78,9 @@
       throw error;
     }
     if(!value||typeof value!=='object'||Array.isArray(value))throw Object.assign(Error(body?'Settings write outcome is unknown; do not retry. Refresh and reconcile the saved settings.':'Settings response is invalid. Reopen the private dashboard.'),{uncertain_write:Boolean(body)});
-    if(!body&&storageFailure(response,value,false)==='unavailable'){
-      throw Object.assign(Error(value.error),{storageStatus:'unavailable'});
+    const storageStatus=!body&&storageFailure(response,value,false);
+    if(storageStatus){
+      throw Object.assign(Error(value.error),{storageStatus});
     }
     return value;
   }
@@ -236,7 +237,7 @@
       return false;
     }
   };
-  $('bump-panel').ontoggle=()=>{if($('bump-panel').open)bumblerStep(()=>bumblerApi());};
+  $('bump-panel').ontoggle=()=>{if(!bumblerBusy&&$('bump-panel').open)bumblerStep(()=>bumblerApi());};
   $('bump-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,f=form.elements,typed=()=>['name','base_url','model','max_tokens','timeout_seconds','rest_seconds','parallel','guidance'].map(k=>f[k]?.value).concat(String(f.enabled?.checked)).join('\n'),sent=typed();if(await bumblerStep(()=>bumblerApi({op:'save',name:f.name.value.trim(),entry:{base_url:f.base_url.value.trim(),model:f.model.value,max_tokens:Number(f.max_tokens.value),timeout_seconds:Number(f.timeout_seconds.value),...(Number(f.rest_seconds?.value)?{rest_seconds:Number(f.rest_seconds.value)}:{}),...(Number(f.parallel?.value)>1?{parallel:Number(f.parallel.value)}:{}),...(f.enabled&&!f.enabled.checked?{enabled:false}:{}),...(f.guidance?.value?.trim()?{guidance:f.guidance.value}:{})}}),'Saved.')&&typed()===sent)form.reset();};
   // Saving a name replaces its whole entry, so typing a saved name sets the switch from that entry: re-saving a switched-off
   // Bumbler to change its model must not quietly put it back into default reviews.

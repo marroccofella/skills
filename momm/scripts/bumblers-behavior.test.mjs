@@ -22,6 +22,29 @@ function fixture(fetch){
 }
 const response=(value,status=200)=>({ok:status<400,status,json:async()=>value});
 const cases={
+  async toggleDuringWrite(){
+    let finish;
+    const f=fixture(async (url,request)=>{
+      if(request.method==='POST')return new Promise(resolve=>{finish=resolve;});
+      return response(url==='/api/bumblers'?{bumblers:[]}:snapshot());
+    });
+    await flush();
+    const elements=Object.fromEntries(['name','base_url','model','max_tokens','timeout_seconds'].map(k=>[k,{value:'1'}]));
+    const saving=f.node('bump-form').onsubmit({preventDefault(){},currentTarget:{elements}});
+    f.node('bump-panel').open=true;
+    f.node('bump-panel').ontoggle();
+    await flush();
+    finish(response({storage_status:'unavailable',code:'private_store_unavailable',error:'Cannot read settings.'},409));
+    await saving;
+    assert.equal(f.node('reviewer-store-recovery').hidden,false);
+    assert.equal(f.node('submit').disabled,true);
+  },
+  async invalidRead(){
+    const f=fixture(async url=>response(url==='/api/bumblers'?{bumblers:[]}:{...snapshot(),storage_status:'invalid',code:'reviewer_settings_invalid',error:'Invalid settings.'}));
+    await flush();
+    assert.equal(f.node('reviewer-store-recovery').hidden,false);
+    assert.equal(f.node('bee-add').disabled,true);
+  },
   async invalidStorageReply(){
     const f=fixture(async (url,request)=>request.method==='POST'
       ? response({storage_status:'invalid',code:'reviewer_settings_invalid',error:{unexpected:true}})

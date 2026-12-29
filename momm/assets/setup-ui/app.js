@@ -226,7 +226,7 @@ function renderOperation() {
   const batchNode = document.querySelector('#batch-progress');
   if (batchNode && batchNode.textContent !== batchText) batchNode.textContent = batchText;
   const activity = document.querySelector('#batch-activity');
-  const activityHtml = batchProgress?.rows.map(row => '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> ' + escapeHtml(row.detail) + '</li>').join('');
+  const activityHtml = batchProgress?.rows?.map(row => '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> ' + escapeHtml(row.detail) + '</li>').join('') ?? '';
   if (activity && activityHtml !== undefined && activity.innerHTML !== activityHtml) activity.innerHTML = activityHtml;
   const elapsed = document.querySelector('#batch-elapsed');
   const elapsedText = batchProgress ? 'Elapsed ' + Math.floor(((batchProgress.finished || Date.now()) - batchProgress.started) / 1000) + 's' : '';
@@ -1302,9 +1302,8 @@ async function timerAction(action) {
 
 // --- Batch CLI update (1.16 E6) -----------------------------------------------------------
 // Same server path and same exact-command confirmation as the single buttons,
-// run one after another with a version re-check between them. Rows without a
-// verified command (package-manager owned, not installed) offer no checkbox and
-// are refused by the server if they arrive anyway.
+// Batch selection is a UI rule. The server checks each individual provider,
+// action and exact command. Native updates remain available separately.
 function isBatchable(item) {
   return Boolean(item?.installed === true && item.status === 'update_available' && item.current && item.latest && item.update_command && item.agent !== 'antigravity');
 }
@@ -1680,10 +1679,11 @@ const standardLabels = {
 const standardPhaseLabels = {checking:'Checking the installed version',installing:'Installing from the provider',verifying:'Verifying the installed version'};
 const standardReady = row => ['already_installed','installed_verified'].includes(row.status);
 function standardProgressText(state) {
-  const ready = state.rows.filter(standardReady).length;
-  const active = state.rows.find(row=>row.status==='checking_or_installing');
-  const phase = active ? ' ' + providerLabel(active.agent) + ' · ' + (standardPhaseLabels[active.phase] || 'Checking or installing') + '…' : '';
-  return ready + ' of ' + state.rows.length + ' reviewer programs ready.' + phase;
+  const rows = Array.isArray(state?.rows) ? state.rows : [];
+  const ready = rows.filter(standardReady).length;
+  const active = rows.find(row=>row.status==='checking_or_installing');
+  const phase = active ? ' ' + providerLabel(active.agent) + ' · ' + (Object.hasOwn(standardPhaseLabels,active.phase) ? standardPhaseLabels[active.phase] : 'Checking or installing') + '…' : '';
+  return ready + ' of ' + rows.length + ' reviewer programs ready.' + phase;
 }
 async function previewStandardUpdates() {
   if (standardSnapshot?.status!=='complete' || standardUpdateChecking || standardPending || batchRunning) return;
@@ -1729,6 +1729,8 @@ standardNativeButton?.addEventListener('click', async () => {
   const receipt = await launchAction('antigravity','update');
   if (!receipt) return;
   standardBatchProgress = null;
+  document.querySelector('#standard-update-activity').innerHTML = '';
+  document.querySelector('#standard-update-elapsed').textContent = '';
   if (receipt?.status === 'launch_requested') {
     status.textContent = 'Antigravity updater opened. Follow its terminal, then check all CLI versions.';
   } else {
