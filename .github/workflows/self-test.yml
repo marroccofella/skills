@@ -847,6 +847,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22.x
+      - name: Verify the Dom TTS legacy source archive
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node docs/dom-tts/legacy-tray-0.3.1/verify-packet.cjs
       - name: Site, ledger, preview, release-observer and improvement suites
         if: ${{ !cancelled() }}
         timeout-minutes: 5
@@ -867,5 +871,4 @@ jobs:
           node scripts/momm-site-visuals.test.mjs
           node scripts/preview-module.test.mjs
           node scripts/ci-runner-report.test.mjs
-          node docs/dom-tts/legacy-tray-0.3.1/verify-packet.cjs
           exit $failed
