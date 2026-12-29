@@ -2,6 +2,7 @@ import {providers} from './reviewer-providers.mjs';
 import {standardReviewers} from './reviewer-install.mjs';
 
 const ready = row => ['installed_verified', 'already_installed'].includes(row.status);
+const phases = ['checking','installing','verifying'];
 const workerStatuses = new Set([
   'installed_verified', 'already_installed', 'version_unverified', 'install_failed',
   'discovery_inconclusive', 'installer_busy', 'lock_unavailable'
@@ -23,10 +24,14 @@ async function runProvider(row, runOne) {
   row.status = 'checking_or_installing';
   row.started_at = Date.now();
   try {
-    const result = await runOne(row.agent);
+    const result = await runOne(row.agent, event => {
+      const index = phases.indexOf(event?.phase);
+      if (row.status === 'checking_or_installing' && event?.event === 'install.progress'
+          && index >= 0 && index > phases.indexOf(row.phase)) row.phase = event.phase;
+    });
     if (result.timedOut) { row.status = 'timed_out'; return; }
     if (result.code !== 0) { row.status = 'worker_failed'; return; }
-    const value = JSON.parse(result.stdout);
+    const value = JSON.parse(result.stdout.trimEnd().split(/\r?\n/).at(-1));
     if (value?.agent !== row.agent || !workerStatuses.has(value.status)) throw Error('Invalid worker result');
     row.status = value.status;
     if (typeof value.version === 'string' && /^\d+\.\d+\.\d+[a-z0-9.+-]{0,80}$/i.test(value.version)) row.version = value.version;
@@ -63,7 +68,7 @@ export function createStandardInstallJob(platform, runOne) {
       : plan.map(({agent}) => ({agent,status:'queued'}));
     state = {id:state.id+1,status:'running',rows};
     void work(state);
-    return {status:202,value:snapshot()};
+    return {status:202,value:{...snapshot(),started:true}};
   }
   return {snapshot,start,get running(){return state.status === 'running';}};
 }

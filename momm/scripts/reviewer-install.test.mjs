@@ -85,20 +85,33 @@ console.log('Passed reviewer installation, discovery, preview, repair, verificat
 
 const completed = [];
 let nextWorker;
-const job = createStandardInstallJob('win32', agent => new Promise(resolve => {
+let reportPhase;
+const job = createStandardInstallJob('win32', (agent, onProgress) => new Promise(resolve => {
   completed.push(agent);
-  nextWorker = (status) => resolve({code:0,stdout:JSON.stringify({agent,version:'1.2.3',status})});
+  reportPhase = phase => onProgress({event:'install.progress',phase});
+  nextWorker = (status) => resolve({code:0,stdout:JSON.stringify({event:'install.progress',phase:'checking'})+'\n'+JSON.stringify({agent,version:'1.2.3',status})});
 }));
 const request = {previous_id:0, commands:job.snapshot().plan.map(item=>item.command)};
 assert.equal(job.start({...request,commands:[]}).status,409);
-assert.equal(job.start(request).status,202);
-assert.equal(job.start(request).status,200);
+assert.equal(job.start(request).value.started,true);
+assert.equal(job.start(request).value.started,undefined);
+assert.equal(job.snapshot().started,undefined);
+reportPhase('checking');
+assert.equal(job.snapshot().rows[0].phase,'checking');
+reportPhase('installing');
+reportPhase('checking');
+reportPhase('raw vendor output');
+assert.equal(job.snapshot().rows[0].phase,'installing');
+reportPhase('verifying');
+assert.equal(job.snapshot().rows[0].phase,'verifying');
 for (const status of ['already_installed','installed_verified','install_failed','discovery_inconclusive','version_unverified']) {
+  reportPhase('verifying');
   nextWorker(status);
   await new Promise(resolve=>setImmediate(resolve));
 }
 assert.deepEqual(completed,['codex','claude','copilot','antigravity','grok']);
 assert.equal(job.snapshot().status,'needs_attention');
+assert(job.snapshot().rows.every(row=>row.phase==='verifying'));
 assert.equal(job.start(request).value.id,1);
 assert.equal(completed.length,5);
 console.log('Passed one-confirmation setup, partial results and duplicate-request recovery.');
@@ -110,6 +123,10 @@ assert.equal(job.start(retry).status,202);
 assert.equal(job.start(retry).status,200);
 for (const agent of failedAgents) {
   assert.equal(completed.at(-1),agent);
+  const row = () => job.snapshot().rows.find(item=>item.agent===agent);
+  assert.equal(row().phase,undefined,'a retry begins without any previous phase');
+  reportPhase('checking');
+  assert.equal(row().phase,'checking');
   nextWorker('installed_verified');
   await new Promise(resolve=>setImmediate(resolve));
 }

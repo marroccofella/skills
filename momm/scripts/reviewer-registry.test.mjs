@@ -90,6 +90,15 @@ try {
   test('endpoint DNS aliases share one canonical identity',canonicalEndpointControls);
   test('empty query and fragment delimiters are not API bases',endpointStructureControls);
   test('unrecognized or invalid stored profile fields never reach snapshots',profileShapeControls);
+  test('invalid JSON is a storage error and preserves the original bytes',()=>{
+    const original=fs.readFileSync(registry.file);
+    const invalid=Buffer.from('{invalid registry JSON');
+    fs.writeFileSync(registry.file,invalid);
+    try{
+      assert.throws(()=>registry.read(),error=>error.code==='reviewer_settings_invalid');
+      assert.deepEqual(fs.readFileSync(registry.file),invalid);
+    }finally{fs.writeFileSync(registry.file,original);}
+  });
   test('shared normalized connectors have one resource identity',()=>{for(const [label,base_url] of [['One','https://EXAMPLE.test:443/v1/'],['Two','https://example.test./v1']])command({op:'save',profile:{label},connector:{base_url}});const state=registry.read();assert.equal(state.connectors.length,1);assert.equal(state.profiles[1].connector_id,state.profiles[2].connector_id);});
   test('legacy noncanonical endpoint state refuses without rewriting',()=>{const original=fs.readFileSync(registry.file),state=JSON.parse(original);state.connectors[0].base_url='https://example.test./v1';state.connectors[0].resource_group=createHash('sha256').update(new URL(state.connectors[0].base_url).origin).digest('hex');fs.writeFileSync(registry.file,JSON.stringify(state));const legacy=fs.readFileSync(registry.file);try{assert.throws(()=>registry.read(),e=>e.code==='invalid_configuration');assert.deepEqual(fs.readFileSync(registry.file),legacy);}finally{fs.writeFileSync(registry.file,original);}});
   test('unsafe addresses and certificates refused',()=>{for(const url of ['http://example.test/v1','https://localhost/v1','https://127.0.0.1/v1','https://169.254.169.254/v1','https://u:p@example.test/v1','https://example.test/v1?x=1'])assert.throws(()=>normalizeEndpoint(url));assert.throws(()=>command({op:'save',profile:{label:'Bad'},connector:{base_url:'https://example.test/v1',certificate:'BEGIN PRIVATE KEY'}}));});

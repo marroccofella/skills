@@ -2,8 +2,15 @@
 (() => {
   const root=document.querySelector('#bumblers-panel');if(!root)return;
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const storageCodes={unavailable:'private_store_unavailable',invalid:'reviewer_settings_invalid'};
+  function storageFailure(response,value,write){
+    const status=value?.storage_status;
+    if(typeof status!=='string'||!Object.hasOwn(storageCodes,status)||value.code!==storageCodes[status]||typeof value.error!=='string')return null;
+    return response.status===(status==='unavailable'&&!write?200:409)?status:null;
+  }
   const routes=['codex','claude','antigravity','copilot','grok','gemini'];
   root.innerHTML=`<div class="panel-head"><div><h2>Local and team model reviewers</h2><p>Check a trusted Bumbler endpoint and choose its model.</p></div></div>
+    <p id="reviewer-store-recovery" class="environment-note" hidden><a href="https://github.com/marroccofella/skills/blob/main/momm/references/getting-started.md#reviewer-settings-recovery" target="_blank" rel="noreferrer">Recover access to private reviewer settings ↗</a></p>
     <details id="bump-panel" class="diagnostics" open><summary>Bumblers in the review pool</summary><p>Add an endpoint you trust to receive review text. The connection check only reads its model list. Saved and enabled Bumblers join default reviews.</p><p id="bump-status" role="status"></p><p id="bump-write-warning" role="alert" hidden>A change may have been saved. Refresh and check the saved Bumblers before repeating it. <button id="bump-write-ack" type="button" disabled>I checked the saved Bumblers</button></p><button id="bump-refresh" type="button">Refresh saved Bumblers</button><div id="bump-list"></div><form id="bump-form"><label>Name<input name="name" required maxlength="32"></label><label>Address<input name="base_url" required maxlength="200" placeholder="http://100.64.0.1:8080/v1"></label><label>Model<input name="model" required maxlength="200"></label><button id="bump-probe" class="button secondary" type="button">Check endpoint and model</button><p id="bump-probe-result" role="status"></p><details class="diagnostics"><summary>Advanced review settings</summary><label>Max tokens<input name="max_tokens" type="number" min="1" max="65536" value="1024"></label><label>Seconds<input name="timeout_seconds" type="number" min="1" max="3600" value="180"></label><label>Rest seconds<input name="rest_seconds" type="number" min="0" max="3600" value="0"></label><label>At once<input name="parallel" type="number" min="1" max="8" value="1"></label><label><input name="enabled" type="checkbox" checked> Joins default reviews (off: used only when named)</label><label>Own guidance<textarea name="guidance" maxlength="4000" rows="3"></textarea></label></details><button class="button primary" type="submit">Save Bumbler</button></form></details>
     <details class="diagnostics"><summary>Experimental reviewer drafts</summary><p class="environment-note">Drafts save connection details for later use. Open the Bumbler review pool above to add a reviewer that can participate today.</p><button id="bee-add" class="button secondary" type="button">Add reviewer draft</button>
     <div class="bee-tools"><label>Search<input id="bee-search" type="search" maxlength="200"></label><label>Show<select id="bee-filter"><option value="visible">Draft and disabled</option><option value="archived">Archived</option><option value="active">Active</option></select></label><button id="bee-refresh" class="button secondary" type="button">Refresh</button></div>
@@ -22,6 +29,22 @@
   const PAGE_SIZE=25;
   const $=id=>document.getElementById(id);let token=null,snapshot=null,offset=0,editing=null,editingRevision=null,editingAuthMode='oauth',wordingId=null,wordingRevision=null,busy=false,generation=0,sessionEpoch=0,cancelConfirmation=null;
   $('bee-add').disabled=true;
+  let reviewerStorageBlocked=false,bumblerStorageBlocked=false;
+  function renderRecovery(){
+    $('reviewer-store-recovery').hidden=!(reviewerStorageBlocked||bumblerStorageBlocked);
+  }
+  function blockReviewerSettings(){
+    reviewerStorageBlocked=true;
+    snapshot=null;
+    cancelConfirmation?.();
+    editor.close();
+    wording.close();
+    $('bee-cards').innerHTML='';
+    $('bee-clis').innerHTML='';
+    for(const id of ['bee-add','bee-prev','bee-next'])$(id).disabled=true;
+    $('bee-form').querySelector('[type="submit"]').disabled=true;
+    renderRecovery();
+  }
   let uncertainWrite=false,requiredReadGeneration=0,completedReadGeneration=0;
   $('bee-write-warning-copy').textContent='A previous save may have committed. After it settles, refresh and check saved settings before repeating a change.';
   const reconciledView=()=>!busy&&Boolean(snapshot)&&Boolean(token)&&completedReadGeneration>=requiredReadGeneration;
@@ -42,12 +65,26 @@
       throw Object.assign(Error(body&&(response.ok||response.status>=500)?'Settings write outcome is unknown; do not retry. Refresh and reconcile the saved settings.':'Settings request refused.'),{uncertain_write:Boolean(body&&(response.ok||response.status>=500))});
     }
     if(sentEpoch!==sessionEpoch||token!==sentToken)throw obsoleteSession();
-    if(!response.ok){const error=Error(body&&response.status>=500?'Settings write outcome is unknown; do not retry. Refresh and reconcile the saved settings.':typeof value?.error==='string'?value.error:'Settings request refused.');error.code=value?.code;error.uncertain_write=Boolean(body&&response.status>=500);throw error;}
+    if(!response.ok){
+      const error=Error(body&&response.status>=500?'Settings write outcome is unknown; do not retry. Refresh and reconcile the saved settings.':typeof value?.error==='string'?value.error:'Settings request refused.');
+      error.code=value?.code;
+      error.storageStatus=storageFailure(response,value,Boolean(body));
+      error.uncertain_write=Boolean(body&&response.status>=500);
+      if(body&&['unavailable','invalid'].includes(error.storageStatus)){
+        generation++;
+        blockReviewerSettings();
+        status(error.message);
+      }
+      throw error;
+    }
     if(!value||typeof value!=='object'||Array.isArray(value))throw Object.assign(Error(body?'Settings write outcome is unknown; do not retry. Refresh and reconcile the saved settings.':'Settings response is invalid. Reopen the private dashboard.'),{uncertain_write:Boolean(body)});
+    if(!body&&storageFailure(response,value,false)==='unavailable'){
+      throw Object.assign(Error(value.error),{storageStatus:'unavailable'});
+    }
     return value;
   }
   const usableSnapshot=value=>Number.isSafeInteger(value?.revision)&&Number.isSafeInteger(value?.total)&&Array.isArray(value?.profiles)&&Array.isArray(value?.connectors)&&Array.isArray(value?.baseline_excluded)&&Boolean(value?.counts)&&typeof value.counts==='object';
-  async function refresh(){const epoch=++generation;try{const next=await api();if(epoch!==generation)return false;if(!usableSnapshot(next))throw Error('Settings response is invalid. Reopen the private dashboard.');const lastOffset=Math.max(0,Math.floor((next.total-1)/PAGE_SIZE)*PAGE_SIZE);if(offset>lastOffset){offset=lastOffset;return refresh();}const previous=snapshot;snapshot=next;try{render();}catch(error){snapshot=previous;throw error;}completedReadGeneration=epoch;renderUncertainty();return true;}catch(error){if(epoch===generation)status(error.message);return false;}}
+  async function refresh(){const epoch=++generation;try{const next=await api();if(epoch!==generation)return false;if(!usableSnapshot(next))throw Error('Settings response is invalid. Reopen the private dashboard.');const lastOffset=Math.max(0,Math.floor((next.total-1)/PAGE_SIZE)*PAGE_SIZE);if(offset>lastOffset){offset=lastOffset;return refresh();}const previous=snapshot;snapshot=next;try{render();}catch(error){snapshot=previous;throw error;}reviewerStorageBlocked=false;renderRecovery();completedReadGeneration=epoch;renderUncertainty();return true;}catch(error){if(epoch===generation){if(error.storageStatus)blockReviewerSettings();status(error.message);}return false;}}
   function render(){
     $('bee-add').disabled=false;
     $('bee-form').querySelector('[type="submit"]').disabled=busy||!token||!snapshot||uncertainWrite;
@@ -82,6 +119,7 @@
   }catch(error){if(error.code!=='session_changed')status(error.message);}});
   async function bumblerApi(body){
     if(!token)throw Error('Reopen the private dashboard launch link.');
+    if(body&&bumblerStorageBlocked)throw Error('Refresh saved Bumblers after recovering access to reviewer settings.');
     if(body&&(bumblerBusy||bumblerUncertain))throw Error(bumblerUncertain?'A previous change may have been saved. Refresh, check saved Bumblers and acknowledge before another change.':'A Bumbler change is still pending.');
     const sentToken=token,sentEpoch=sessionEpoch,readVersion=bumblerMutation;
     if(body){bumblerBusy=true;bumblerMutation++;renderBumblerState();}
@@ -89,8 +127,10 @@
       let response;try{response=await fetch('/api/bumblers',{method:body?'POST':'GET',headers:{'X-MOMM-Token':sentToken,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}catch{if(body)markBumblerUncertain();throw Error(body?'Bumbler change outcome is unknown. Refresh and check saved Bumblers before another change.':'Saved Bumblers could not be refreshed.');}
       let value;try{value=await response.json();}catch{if(body)markBumblerUncertain();throw Error(body?'Bumbler change outcome is unknown. Refresh and check saved Bumblers before another change.':'Saved Bumblers could not be read.');}
       if(sentEpoch!==sessionEpoch||token!==sentToken){if(body)markBumblerUncertain();throw Error('The dashboard session changed. Refresh and check saved Bumblers before repeating a change.');}
-      if(!response.ok||!Array.isArray(value?.bumblers)){if(body&&(response.ok||response.status>=500||value?.uncertain_write===true))markBumblerUncertain();throw Error(typeof value?.error==='string'?value.error:'Bumbler settings request refused.');}
       if(!body){if(bumblerBusy||readVersion!==bumblerMutation)throw Error('Saved Bumblers changed while loading. Refresh again.');}
+      const storageStatus=storageFailure(response,value,Boolean(body));
+      if(storageStatus)throw Object.assign(Error(value.error),{storageStatus});
+      if(!response.ok||!Array.isArray(value?.bumblers)){if(body&&(response.ok||response.status>=500||value?.uncertain_write===true))markBumblerUncertain();throw Error(typeof value?.error==='string'?value.error:'Bumbler settings request refused.');}
       return Object.assign(value.bumblers,{fresh:!body,recent_results:value.recent_results});
     }finally{if(body){bumblerMutation++;bumblerBusy=false;renderBumblerState();}}
   }
@@ -132,7 +172,10 @@
         let note = 'Could not check the saved endpoint.';
         try {
           const response = await fetch(`/api/bumblers/probe?name=${encodeURIComponent(name)}`, {headers:{'x-momm-token':checkedToken}});
-          if (response.ok) note = (await response.json()).note || note;
+          if (response.ok || response.status === 409) {
+            const result=await response.json();
+            if(typeof result?.note==='string'&&(response.ok||Object.values(storageCodes).includes(result.code)))note=result.note;
+          }
           if (response.status === 403) window.mommSetupSession?.invalidate(checkedToken);
         } catch {}
         if (request === bumblerRequest && token === checkedToken) {
@@ -144,7 +187,7 @@
     await Promise.all(Array.from({length:Math.min(3, enabled.length)}, worker));
   }
   let bumblerRequest=0,bumblerMutation=0,bumblerBusy=false,bumblerUncertain=false,bumblerNeedsRead=false;
-  function renderBumblerState(){const blocked=!token||bumblerBusy||bumblerUncertain;$('bump-form').querySelector('[type="submit"]').disabled=blocked;$('bump-list').querySelectorAll?.('button').forEach(button=>{button.disabled=blocked || (button.dataset?.sample && savedBumblers.some(row => row.name === button.dataset.sample && sampleResults.get(sampleKey(row))?.running));});$('bump-write-warning').hidden=!bumblerUncertain;$('bump-write-ack').disabled=!token||bumblerBusy||bumblerNeedsRead;}
+  function renderBumblerState(){const blocked=!token||bumblerBusy||bumblerUncertain||bumblerStorageBlocked;$('bump-form').querySelector('[type="submit"]').disabled=blocked;$('bump-list').querySelectorAll?.('button').forEach(button=>{button.disabled=blocked || (button.dataset?.sample && savedBumblers.some(row => row.name === button.dataset.sample && sampleResults.get(sampleKey(row))?.running));});$('bump-write-warning').hidden=!bumblerUncertain;$('bump-write-ack').disabled=!token||bumblerBusy||bumblerNeedsRead;}
   function markBumblerUncertain(){bumblerUncertain=true;bumblerNeedsRead=true;renderBumblerState();}
   $('bump-write-ack').onclick=()=>{if(!token||bumblerBusy||bumblerNeedsRead)return;bumblerUncertain=false;renderBumblerState();};
   $('bump-refresh').onclick=()=>{if(!bumblerBusy)bumblerStep(()=>bumblerApi());};
@@ -167,7 +210,32 @@
       if (current()) output.textContent = 'The local dashboard could not complete the endpoint check.';
     } finally { button.disabled = false; }
   };
-  const bumblerStep=async(step,done='')=>{const mine=++bumblerRequest;try{const list=await step();if(mine!==bumblerRequest)return false;showBumblers(list);if(list.fresh){bumblerNeedsRead=false;renderBumblerState();}renderBumblerState();$('bump-status').textContent=done;checkSavedBumblers(list,mine);return true;}catch(error){if(mine===bumblerRequest)$('bump-status').textContent=error.message;return false;}};
+  const bumblerStep=async(step,done='')=>{
+    const mine=++bumblerRequest;
+    try{
+      const list=await step();
+      if(mine!==bumblerRequest)return false;
+      showBumblers(list);
+      if(list.fresh){bumblerNeedsRead=false;bumblerStorageBlocked=false;renderRecovery();}
+      renderBumblerState();
+      $('bump-status').textContent=done;
+      checkSavedBumblers(list,mine);
+      return true;
+    }catch(error){
+      if(mine!==bumblerRequest)return false;
+      if(error.storageStatus){
+        bumblerStorageBlocked=true;
+        bumblerNeedsRead=true;
+        savedBumblers=[];
+        sampleResults.clear();
+        $('bump-list').innerHTML='';
+        renderBumblerState();
+        renderRecovery();
+      }
+      $('bump-status').textContent=error.message;
+      return false;
+    }
+  };
   $('bump-panel').ontoggle=()=>{if($('bump-panel').open)bumblerStep(()=>bumblerApi());};
   $('bump-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget,f=form.elements,typed=()=>['name','base_url','model','max_tokens','timeout_seconds','rest_seconds','parallel','guidance'].map(k=>f[k]?.value).concat(String(f.enabled?.checked)).join('\n'),sent=typed();if(await bumblerStep(()=>bumblerApi({op:'save',name:f.name.value.trim(),entry:{base_url:f.base_url.value.trim(),model:f.model.value,max_tokens:Number(f.max_tokens.value),timeout_seconds:Number(f.timeout_seconds.value),...(Number(f.rest_seconds?.value)?{rest_seconds:Number(f.rest_seconds.value)}:{}),...(Number(f.parallel?.value)>1?{parallel:Number(f.parallel.value)}:{}),...(f.enabled&&!f.enabled.checked?{enabled:false}:{}),...(f.guidance?.value?.trim()?{guidance:f.guidance.value}:{})}}),'Saved.')&&typed()===sent)form.reset();};
   // Saving a name replaces its whole entry, so typing a saved name sets the switch from that entry: re-saving a switched-off

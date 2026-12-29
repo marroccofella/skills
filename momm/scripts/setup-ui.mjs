@@ -236,7 +236,7 @@ function supervise(child, { timeoutMs, stdoutLimit, stderrLimit, resolve }) {
   });
 }
 
-function runNode(script, args, { input = "", timeoutMs = 45_000, onEvent } = {}) {
+function runNode(script, args, { input = "", timeoutMs = 45_000, onEvent, onStdoutEvent } = {}) {
   return new Promise((resolve) => {
     const child = processScope.spawn(process.execPath, [script, ...args], {
       cwd: process.cwd(),
@@ -245,11 +245,12 @@ function runNode(script, args, { input = "", timeoutMs = 45_000, onEvent } = {})
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
-    if (onEvent) {
-      const lines = createInterface({input: child.stderr, crlfDelay: Infinity});
+    const eventHandler = onStdoutEvent || onEvent;
+    if (eventHandler) {
+      const lines = createInterface({input: onStdoutEvent ? child.stdout : child.stderr, crlfDelay: Infinity});
       lines.on("line", line => {
         if (!line.startsWith("{") || line.length > 8192) return;
-        try { onEvent(JSON.parse(line)); } catch { /* A malformed event cannot settle a check. */ }
+        try { eventHandler(JSON.parse(line)); } catch { /* A malformed event cannot settle a check. */ }
       });
       child.once("close", () => lines.close());
     }
@@ -1691,8 +1692,8 @@ function createServer() {
       if (request.method === "GET" && Object.hasOwn(STATIC_ASSETS, requestUrl.pathname)) return serveAsset(response, ...STATIC_ASSETS[requestUrl.pathname]);
       if (requestUrl.pathname.startsWith("/api/") && !authorized(request)) return sendJson(response, 403, { error: "Use the private Setup Center launch link from your terminal.", reason:'private_session' });
       if (requestUrl.pathname === '/api/install-standard') {
-        standardInstall ??= createStandardInstallJob(platformKey(), async agent => {
-          try { return await runNode(path.join(scriptDir,'install-one-standard.mjs'), [agent], {timeoutMs:440_000}); }
+        standardInstall ??= createStandardInstallJob(platformKey(), async (agent,onStdoutEvent) => {
+          try { return await runNode(path.join(scriptDir,'install-one-standard.mjs'), [agent], {timeoutMs:440_000,onStdoutEvent}); }
           finally { maintenanceCache = null; }
         });
         if (request.method === 'GET') return sendJson(response,200,standardInstall.snapshot());
@@ -1701,12 +1702,30 @@ function createServer() {
         const result = standardInstall.start(await readBody(request,4096));
         return sendJson(response,result.status,result.value);
       }
+      const savedSettingsProblem = error => {
+        if (['BUMBLER_SETTINGS_REFUSED','MOMM_EVIDENCE_PERMISSIONS','MOMM_EVIDENCE_LOCATION','invalid_store'].includes(error?.code)) return {
+          storage_status: 'unavailable',
+          code: 'private_store_unavailable',
+          error: 'Private reviewer settings could not be opened safely. See Reviewer settings recovery in the getting started guide, then refresh.',
+        };
+        if (['BUMBLER_SETTINGS_INVALID','reviewer_settings_invalid'].includes(error?.code)) return {
+          storage_status: 'invalid',
+          code: 'reviewer_settings_invalid',
+          error: 'Saved reviewer settings could not be parsed or validated. Keep a private backup before repairing the settings, then refresh.',
+        };
+        return null;
+      };
+      const sendSettingsProblem = problem => sendJson(response, request.method === 'GET' && problem.storage_status === 'unavailable' ? 200 : 409, problem);
+      const unexpectedSettingsError = () => sendJson(response,500,{code:'reviewer_settings_error',error:'Reviewer settings could not be loaded or saved. Refresh to check the current settings.'});
       if (requestUrl.pathname === '/api/bumblers/probe') {
         if (request.method === 'GET') {
           const name = requestUrl.searchParams.get('name');
           let saved;
           try { saved = listBumblers().find(entry => entry.name === name && entry.enabled !== false); }
-          catch { return sendJson(response, 400, {error:'Saved Bumbler settings could not be read.'}); }
+          catch (error) {
+            const problem = savedSettingsProblem(error);
+            return sendJson(response,problem ? 409 : 500,{code:problem?.code,note:problem?.error || 'The saved endpoint could not be checked.'});
+          }
           if (!saved) return sendJson(response, 404, {error:'No enabled Bumbler with this name is saved on this computer.'});
           return sendJson(response, 200, await probeBumblerModels(saved.base_url, saved.model));
         }
@@ -1721,7 +1740,15 @@ function createServer() {
       }
       if (requestUrl.pathname === '/api/bumblers') {
         try {
-          if (request.method === 'GET') return sendJson(response,200,{bumblers:listBumblers(),recent_results:recentReviewerResults()});
+          if (request.method === 'GET') {
+            let bumblers;
+            try { bumblers = listBumblers(); }
+            catch (error) {
+              const problem = savedSettingsProblem(error);
+              return problem ? sendSettingsProblem(problem) : unexpectedSettingsError();
+            }
+            return sendJson(response,200,{bumblers,recent_results:recentReviewerResults()});
+          }
           if (request.method === 'POST') {
             if (!request.headers.origin || request.headers.origin !== `http://${request.headers.host}`) return sendJson(response,403,{error:'Use the same local dashboard origin.'});
             // 4000 characters of guidance can take six bytes each once JSON-escaped.
@@ -1733,6 +1760,8 @@ function createServer() {
           return sendJson(response,405,{error:'Unsupported method.'});
         } catch (error) {
           if(error?.uncertain_write===true)return sendJson(response,500,{error:'Bumbler settings may have been saved. Refresh and check saved Bumblers before repeating a change.',uncertain_write:true});
+          const problem = savedSettingsProblem(error);
+          if(problem)return sendSettingsProblem(problem);
           return sendJson(response,400,{error:/^(Bumbler |bumblers\.json )/.test(error.message)?error.message:'Bumbler settings could not be read or saved.'});
         }
       }
@@ -1750,8 +1779,16 @@ function createServer() {
           return sendJson(response,405,{error:'Unsupported method.'});
         } catch (error) {
           const known=['invalid_configuration','invalid_endpoint','invalid_certificate','invalid_state','not_found','stale_revision','registry_busy','registry_full','storage_budget','policy_required','adapter_required','unsupported_schema','connector_conflict','invalid_request_json','request_body_too_large'];
-          const code=known.includes(error.code)?error.code:'private_store_unavailable';
-          return sendJson(response,code==='request_body_too_large'?413:['stale_revision','registry_busy','policy_required'].includes(code)?409:400,{code,error:known.includes(error.code)?error.message:'Owner-only reviewer settings could not be verified. No permissions were repaired.'});
+          const problem = savedSettingsProblem(error);
+          if (problem) return sendSettingsProblem(problem);
+          if (!known.includes(error.code)) return unexpectedSettingsError();
+          const code=error.code;
+          const message = request.method === 'GET'
+            ? code === 'registry_busy' ? 'Reviewer settings are busy. Refresh to try again.'
+              : code === 'unsupported_schema' ? 'This MOMM version does not support the saved reviewer settings format.'
+                : 'The saved reviewer settings could not be validated.'
+            : error.message;
+          return sendJson(response,code==='request_body_too_large'?413:['stale_revision','registry_busy','policy_required'].includes(code)?409:400,{code,error:message});
         }
       }
       if (request.method === "GET" && requestUrl.pathname === "/ledger") {
@@ -1781,7 +1818,8 @@ function createServer() {
       if (request.method === "GET" && requestUrl.pathname === "/api/cli-version") {
         const provider = requestUrl.searchParams.get('provider');
         if (!Object.hasOwn(providers, provider)) return sendJson(response, 400, {error:'Unknown reviewer CLI.'});
-        const check = await runNode(dispatcherScript, ['--preflight','--governor','other','--reviewers',provider], {timeoutMs:15000});
+        // The Windows Gemini version probe can take 20 seconds before process and HTTP overhead.
+        const check = await runNode(dispatcherScript, ['--preflight','--governor','other','--reviewers',provider], {timeoutMs:process.platform === 'win32' && provider === 'gemini' ? 30_000 : 15_000});
         let version = null;
         if (check.code === 0) {
           try {
@@ -1879,7 +1917,7 @@ function createServer() {
           if (updateClock) {
             const rows = Array.isArray(value?.cli_updates) ? value.cli_updates : [];
             for (const item of rows) if (item && typeof item === "object" && item.agent && item.current) updateClock.setInstalled(item.agent, item.current);
-            if (body.force === true) triggerClock(updateClock, "setup.check");
+            if (body.force === true && body.check_only !== true) triggerClock(updateClock, "setup.check");
           }
           // Read per answer and kept out of the cached report: this is the refresh that follows an applied update.
           return sendJson(response, 200, { ...value, setup_center: setupCenterVersion() });

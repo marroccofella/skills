@@ -16,12 +16,53 @@ function fixture(fetch){
   node('bee-form').elements=elements;node('bee-form').reset=()=>{for(const [key,value]of Object.entries(defaults))elements[key].value=value;};
   const context=vm.createContext({document:{querySelector:()=>node('root'),getElementById:node,createElement:()=>node('dialog-'+nodes.size),body:{append(){}}},window:{addEventListener:(name,fn)=>{listeners[name]=fn;},mommSetupSession:{subscribe:fn=>{listeners['momm-reviewer-session']=event=>fn(event.detail.token);}}},sessionStorage:{getItem:()=>null},fetch,console,Promise,JSON,encodeURIComponent,setTimeout,clearTimeout});
   const at=source.lastIndexOf('})();');assert(at>0);
-  vm.runInContext(source.slice(0,at)+';this.fixtureApi={refresh,mutate,api,edit,snapshot:()=>snapshot};'+source.slice(at),context);
+  vm.runInContext(source.slice(0,at)+';this.fixtureApi={refresh,mutate,api,edit,bumblerApi,snapshot:()=>snapshot};'+source.slice(at),context);
   listeners['momm-reviewer-session']({detail:{token:'a'.repeat(48)}});
   return {context,core:context.fixtureApi,node,elements,listeners};
 }
 const response=(value,status=200)=>({ok:status<400,status,json:async()=>value});
 const cases={
+  async invalidStorageReply(){
+    const f=fixture(async (url,request)=>request.method==='POST'
+      ? response({storage_status:'invalid',code:'reviewer_settings_invalid',error:{unexpected:true}})
+      : response(url==='/api/bumblers'?{bumblers:[]}:snapshot()));
+    await flush();
+    await assert.rejects(f.core.bumblerApi({op:'save'}),/request refused/);
+    assert.equal(f.node('bump-write-warning').hidden,false);
+  },
+  async storageRecovery(){
+    const unavailable={storage_status:'unavailable',code:'private_store_unavailable',error:'Private reviewer settings could not be opened safely.'};
+    const bumbler={name:'bee',model:'example',base_url:'http://127.0.0.1:9/v1',enabled:false};
+    let blocked=false, posts=0;
+    const f=fixture(async (url,request)=>{
+      if(request.method==='POST'){posts++;return response(unavailable,409);}
+      if(blocked)return response(unavailable);
+      return response(url==='/api/bumblers'?{bumblers:[bumbler]}:snapshot());
+    });
+    await flush();
+    assert.match(f.node('bee-cards').innerHTML,/Bab/);
+    assert.match(f.node('bump-list').innerHTML,/bee/);
+    blocked=true;
+    await assert.rejects(f.core.mutate('wording',{id:profile.id,wording:'keep'}),/could not be opened safely/);
+    assert.equal(f.node('bee-cards').innerHTML,'');
+    assert.equal(f.node('bee-add').disabled,true);
+    await assert.rejects(f.core.mutate('wording',{id:profile.id,wording:'keep'}));
+    assert.equal(posts,1);
+    f.node('bump-refresh').onclick();
+    await flush();
+    assert.equal(f.node('bump-list').innerHTML,'');
+    assert.equal(f.node('submit').disabled,true);
+    assert.equal(f.node('reviewer-store-recovery').hidden,false);
+    blocked=false;
+    await f.core.refresh();
+    f.node('bump-refresh').onclick();
+    await flush();
+    assert.match(f.node('bee-cards').innerHTML,/Bab/);
+    assert.match(f.node('bump-list').innerHTML,/bee/);
+    assert.equal(f.node('bee-add').disabled,false);
+    assert.equal(f.node('submit').disabled,false);
+    assert.equal(f.node('reviewer-store-recovery').hidden,true);
+  },
   async savedSample(){
     const row={name:'bee',model:'example',base_url:'http://127.0.0.1:9/v1'};
     const f=fixture(async url=>response(url==='/api/bumblers'?{bumblers:[row]}:snapshot()));

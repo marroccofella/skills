@@ -9,7 +9,9 @@ The Setup Center instructions below assume a trusted installation.
 
 From the release checkout, preview a new Codex setup with `node momm/scripts/install.mjs --target codex --install-reviewers --dry-run --pretty`. Choose your own harness in place of Codex. Apply the same command without `--dry-run` to install missing reviewer programs and check their versions. The standard set is Codex, Claude Code, GitHub Copilot, Antigravity, and Grok. Legacy Gemini is included when Gemini is the chosen harness and can also be added from Setup Center for an eligible organization account. Remote Bumblers use their configured endpoints.
 
-In Setup Center, choose **Install everything** and confirm once to set up the five standard reviewer programs. MOMM checks installed versions and shows the result for each provider. You can reload the tab while setup runs. After a partial failure, follow the message beside that reviewer and choose **Retry unfinished reviewers**. If Setup Center itself closed, reopen it and choose **Install everything** again. It checks what is on disk before installing anything missing. Sign in to the providers you use, then choose **Verify detected sessions**. Each card also offers individual repair. A reviewer counts as verified once its sample review passes. For skill linking alone use `--links-only`.
+In Setup Center choose **Set up & update CLIs**. First review the installers for the five standard programs. MOMM installs missing programs and shows each provider's progress through discovery, installation and verification. When setup completes, MOMM checks all detected CLI versions and opens a preview of available batch updates. Confirm the exact commands to start the batch. The same panel shows the current updater, queued providers and verified version changes. Antigravity's native updater has its own confirmation, and package-manager installations have provider-specific instructions under **All CLI versions**.
+
+You can reload the tab during installation and choose **Check and preview CLI updates** after it finishes. If an installation needs attention, check the affected row and choose **Retry unfinished reviewers**. To reconnect after updating, sign in to the providers you use and choose **Verify detected sessions**. For skill linking alone use `--links-only`.
 
 ### Connecting Antigravity
 
@@ -21,11 +23,22 @@ Setup Center checks for the session for five minutes. If you finish later or use
 
 ## CLI versions and explicit updates
 
-In the local Setup Center, open **CLI versions, skills & diagnostics**. The six-CLI table includes the active controller even though it cannot review itself. It shows the installed version, latest checked version, source and installation type. **Check everything** refreshes these observations without installing anything. An unknown latest version is not a current version; Antigravity has no verified check-only updater, so its **Check / update…** action needs explicit consent.
+In the local Setup Center, open **CLI updates & MOMM upgrade**. The six-CLI table includes the active controller and shows each installed version, latest checked version, source and installation type. **Check everything** refreshes these observations without installing anything. The automatic-update table shows its own last check time. Use **Run native updater…** for Antigravity. Its native command can install an update, so MOMM shows it separately and asks before running it.
 
 Each update previews the exact command, then asks before opening its terminal. npm updates target the detected prefix; native updates target the detected executable. Homebrew, project-local and unknown wrappers use their update guide rather than a guessed global install. Finish in the terminal, then check versions again. A changed version invalidates the old connectivity result; verify the connection separately. An update does not repair exhausted quota or an ineligible account tier.
 
 This panel runs locally; the public GitHub Pages information site cannot inspect or update software on your computer.
+
+## Reviewer settings recovery
+
+If Setup Center says it could not open private reviewer settings safely, its built-in CLI installation and verification controls are still available. The saved reviewer and Bumbler controls resume after a successful refresh. MOMM leaves the existing settings in place.
+
+The default settings folder is `%USERPROFILE%\.momm-reviewers` on Windows and `~/.momm-reviewers` on macOS and Linux. If you set `MOMM_REVIEWER_HOME`, check that folder instead. The folder must be outside your project. Check permissions on the folder and its contents, including `bumblers.json` if present:
+
+- On Windows, open **Properties → Security → Advanced**. Confirm your Windows account owns the settings. If wider access comes from inheritance, disable inheritance and review the resulting entries. Keep your account, SYSTEM and local Administrators. Remove entries granting access to other users or groups that do not need it. Apply the same restrictions to existing files in the folder. Ask your administrator if access is managed by your organisation.
+- On macOS and Linux, confirm your account owns the folder and its files. Use owner-only directory access (`700`) and owner-only file access (`600` for settings files). Keep the settings in a regular directory with regular files. Check for links or unexpected files before making any changes.
+
+After correcting permissions, choose **Refresh saved Bumblers** and **Refresh** under **Experimental reviewer drafts**. If the folder is already private, preserve the files and check whether the settings are damaged or from an unsupported version before editing them. Keep any backup private.
 
 MOMM lets the coding agent you are already using ask other locally installed agent CLIs for read-only peer reviews. Your current agent remains the governor: it is the only writer, and it must reproduce a finding before changing code.
 

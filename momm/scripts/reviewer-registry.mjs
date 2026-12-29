@@ -81,7 +81,11 @@ export class ReviewerRegistry {
     if(!relative||(!(relative==='..'||relative.startsWith('..'+path.sep))&&!path.isAbsolute(relative)))throw fault('invalid_store','Reviewer settings resolve inside the project.');
     if(!fs.existsSync(this.file))return blank();
     const stat=fs.lstatSync(this.file);if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.size>MAX_BYTES)throw fault('invalid_store','Registry is not a bounded regular private file.');
-    return checkState(JSON.parse(fs.readFileSync(this.file,'utf8')));
+    const contents=fs.readFileSync(this.file,'utf8');
+    let parsed;
+    try{parsed=JSON.parse(contents);}
+    catch{throw fault('reviewer_settings_invalid','Private reviewer settings are not valid JSON. Original settings retained.');}
+    return checkState(parsed);
   }
   mutate(expected,operation){
     ensurePrivate(this.root,this.project);const lock=path.join(this.root,'writer.lock');let fd;

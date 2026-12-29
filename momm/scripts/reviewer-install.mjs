@@ -81,7 +81,7 @@ async function install(command, timeoutMs) {
   }
 }
 
-export async function setupReviewerClis({apply = false, includeGemini = false, inspect = discover, execute = install, onlyStandardReviewer, installerTimeoutMs = 300_000,
+export async function setupReviewerClis({apply = false, includeGemini = false, inspect = discover, execute = install, onlyStandardReviewer, installerTimeoutMs = 300_000, onProgress = () => {},
   lockFile = path.join(os.homedir(), '.momm', 'reviewer-install')} = {}) {
   if (onlyStandardReviewer !== undefined && !standardReviewers.includes(onlyStandardReviewer)) throw Error('Unknown standard reviewer');
   const agents = onlyStandardReviewer ? [onlyStandardReviewer] : includeGemini ? [...standardReviewers, 'gemini'] : standardReviewers;
@@ -108,12 +108,15 @@ export async function setupReviewerClis({apply = false, includeGemini = false, i
     if (!lock) { row.status = 'installer_busy'; continue; }
     try {
       // Another installer may have completed while earlier providers were being installed.
+      onProgress('checking');
       const fresh = inspect([agent]).find(r => r.agent === agent);
       if (detected(fresh)) { Object.assign(row, {status:'already_installed', version:fresh.version}); continue; }
       if (!missing(fresh)) continue;
+      onProgress('installing');
       process.stderr.write('Installing ' + providers[agent].label + ': ' + command + '\n');
       let failure;
       try { failure = await execute(command, installerTimeoutMs); } catch (error) { failure = error.code || 'installer_unavailable'; }
+      onProgress('verifying');
       const after = inspect([agent]).find(r => r.agent === agent);
       if (failure) {
         cleanupUnconfirmed = failure === 'cleanup_unconfirmed';
@@ -126,8 +129,8 @@ export async function setupReviewerClis({apply = false, includeGemini = false, i
   const complete = rows.every(r => ['already_installed','installed_verified'].includes(r.status));
   let nextStep = 'Open MOMM Setup Center, sign in where prompted and choose Verify connection to run a sample review.';
   if (!complete) nextStep = cleanupUnconfirmed
-    ? 'Check that the interrupted vendor installer has stopped. Then reopen Setup Center and choose Install everything to recheck.'
-    : 'Open MOMM Setup Center and choose Install everything to check each program and repair missing reviewers.';
+    ? 'Check that the interrupted vendor installer has stopped. Then reopen Setup Center and choose Retry unfinished reviewers or Set up & update CLIs.'
+    : 'Open MOMM Setup Center and choose Retry unfinished reviewers or Set up & update CLIs to check each program and repair missing reviewers.';
   return {mode:apply ? 'install' : 'preview', complete, reviewers:rows, next_step:nextStep};
 }
 
