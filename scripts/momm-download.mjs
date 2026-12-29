@@ -5,8 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import {resolveGit} from '../momm/scripts/governor.mjs';
 
-const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim();
+const GIT = resolveGit(process.cwd());
+assert(GIT, 'No trusted Git executable found outside the checkout');
+const rawGit = (...args) => execFileSync(GIT, args);
+const git = (...args) => rawGit(...args).toString('utf8').trim();
 const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 function validateEntry(entry) {
@@ -20,7 +24,7 @@ function build(out, version, revision) {
   assert.equal(JSON.parse(git('show', revision + ':versions.json')).momm, version, 'Version mismatch');
   const name = 'momm-' + version;
   const files = ['momm','multi-llm-review','LICENSE','versions.json'];
-  const tree = execFileSync('git',['ls-tree','-rz',revision,'--',...files],{encoding:'utf8'}).split('\0').filter(Boolean);
+  const tree = rawGit('ls-tree','-rz',revision,'--',...files).toString('utf8').split('\0').filter(Boolean);
   tree.forEach(validateEntry);
   fs.mkdirSync(out,{recursive:true});
   const zip = path.resolve(out,name+'.zip');
@@ -48,7 +52,7 @@ if (process.argv[2]==='--test') {
     const root=path.join(tmp,'momm-'+v);
     assert.deepEqual(fs.readdirSync(root).sort(),['LICENSE','momm','multi-llm-review','versions.json'].sort());
     for(const f of ['momm/SKILL.md','momm/scripts/install.mjs','momm/scripts/multi-review.mjs','versions.json']) {
-      assert.equal(sha(path.join(root,f)),createHash('sha256').update(execFileSync('git',['show',rev+':'+f])).digest('hex'));
+      assert.equal(sha(path.join(root,f)),createHash('sha256').update(rawGit('show',rev+':'+f)).digest('hex'));
     }
     execFileSync(process.execPath,['momm/scripts/multi-review.mjs','--help'],{cwd:root,timeout:30000});
     console.log('Archive checks passed for '+v+' at '+rev);
