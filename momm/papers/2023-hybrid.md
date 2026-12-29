@@ -1,3 +1,10 @@
+---
+title: "When should a local router escalate?"
+dateCreated: "2026-12-29"
+temporalCoverage: "2023-09/2023-12"
+genre: "Retrospective technical reconstruction"
+---
+
 # When should a local router escalate?
 
 [Retrospective white paper 5 of 5](README.md) · September–December 2023 · Written 29 December 2026

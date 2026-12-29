@@ -1,3 +1,10 @@
+---
+title: "Testing whether a second reviewer helps"
+dateCreated: "2026-12-29"
+temporalCoverage: "2023-02/2023-08"
+genre: "Retrospective technical reconstruction"
+---
+
 # Testing whether a second reviewer helps
 
 [Retrospective white paper 4 of 5](README.md) · February–August 2023 · Written 29 December 2026
