@@ -11,7 +11,7 @@
 **MOMM release status.** Stable: [1.18.3 (signed tag)](momm/references/release-1.18.3.md)
 <!-- /momm-release-status -->
 
-### What a review looks like
+## What a review looks like
 
 Suppose a patch changes `n <= 100` to `n < 100`. The requirement still allows 100.
 
@@ -21,7 +21,7 @@ Suppose a patch changes `n <= 100` to `n < 100`. The requirement still allows 10
 | Your agent tests the claim | Try 99, 100 and 101 on both revisions. Only the middle result changes. |
 | You inspect the decision | The ledger connects the finding, the test and the decision to fix or dismiss it. |
 
-This is a worked example. [Read the experiment](momm/papers/2023-routing.md) or [follow the project history](momm/HISTORY.md).
+This is a worked example. [Read the proposed experiment](momm/papers/2023-routing.md) or [follow the project history](momm/HISTORY.md).
 
 **Before sharing code** — Selected providers receive the review input. Inspect it first, since automatic redaction can miss sensitive details. Sign in through your existing accounts. Provider limits and charges can apply. [Read the review contract](momm/SKILL.md).
 
@@ -31,13 +31,13 @@ Paste this into your coding agent (Claude Code, Codex, Antigravity, Copilot or G
 new installation and for an upgrade:
 
 ```text
-Install MOMM for me by following https://marroccofella.github.io/skills/momm/install
+Install MOMM for me by following https://marroccofella.github.io/skills/momm/install.html
 ```
 
 Your agent finds your setup, verifies the signed release before running anything, shows you a dry
 run and asks before it changes anything. Your reviewer logins, other skills and private review
 ledgers are kept, and it never asks for an API key. The page behind that address is the
-[install guide](https://marroccofella.github.io/skills/momm/install).
+[install guide](https://marroccofella.github.io/skills/momm/install.html).
 
 ## Skill directory
 
@@ -46,11 +46,11 @@ ledgers are kept, and it never asks for an API key. The page behind that address
 | [MOMM](momm/) | Get code, document or media reviews from other models and record how you verified their claims. |
 | [myskills](myskills/) | Check installed skills and their dependencies. |
 | [myrepo](myrepo/) | Preview a GitHub publication and scan files and Git history for private data. |
-| [Dom TTS](dom-tts/) | Read text aloud using local system voices. |
+| [Dom TTS](dom-tts/) (0.5 prerelease) | Read text with local voices. Speech output only. No recording, transcription or cloning. |
 | [Promptus Clone Voice](promptus-clone-voice/) · [myvoice](myvoice/) | Create and check speech locally with a consented voice in Promptus. |
 | [My Travel](mytravel/SKILL.md) | Compare door-to-door journeys and verify reservation details. |
 | [Yorkshire Pudding](yorkshire-pudding/) · [yorky](yorky/) | Rewrite prose in Yorkshire dialect while protecting code. |
-| [myautoness](myautoness/) | Search simulated tasks for a solution and verify it by replay. |
+| [myautoness](myautoness/) | Search simulated tasks for a solution and verify it by replay. The legacy name is `autopilot`. |
 
 [Contribute a skill](CONTRIBUTING.md) · [Report a problem](https://github.com/marroccofella/skills/issues)
 
@@ -101,7 +101,7 @@ The root installer discovers every top-level skill directory containing `SKILL.m
 
 ## momm — local multi-CLI code review with a reproduction gate
 
-Existing users of [multi-llm-review](multi-llm-review/) can keep their compatibility links. See the [upgrade guide](momm/references/updating.md) before changing an installation.
+The deprecated [multi-llm-review](multi-llm-review/) alias remains for migration. Switch to MOMM before the alias is retired. See the [upgrade guide](momm/references/updating.md) before changing an installation.
 
 Have the other AI CLIs on your machine review your code, over the logins you already have. Each selected provider receives sanitized review input; redaction is not a guarantee that confidential material is gone. Separately, the daily notice requests a public version manifest, and explicit maintenance checks may query package metadata. Set `NO_UPDATE_CHECK=1` or `DO_NOT_TRACK=1` to suppress the daily check. One ready external reviewer is enough to begin; a release gate should set an explicit quorum.
 

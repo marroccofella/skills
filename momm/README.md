@@ -68,7 +68,7 @@ your explicit choice; changed policy additionally needs `--accept-protocol`.
 Nothing updates in the background. Read [the update and recovery contract](references/updating.md)
 before the first update, including the gitsign prerequisite and legacy bootstrap.
 
-The [1.18.2 review protocol](https://github.com/marroccofella/skills/blob/momm-1.18.2/momm/SKILL.md)
+The [current review protocol](SKILL.md#validate-completion-not-just-dispatch)
 judges the resulting code. A diff quote may keep its markers or omit them for
 one side of a single hunk. Record the governor's decisions in the private ledger.
 [1.18.3](references/release-1.18.3.md) preserves ledger contents and permissions

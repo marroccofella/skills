@@ -12,13 +12,13 @@ A workflow can produce exactly the wrong image and still return success. A revie
 
 | Date evidence | Record examined | What it supports |
 |---|---|---|
-| Created 6 Mar 2023, modified 6 May | Planning workbook | Promptus appears by name. The entry says little about the architecture. |
+| Created 6 Mar 2023, modified 6 May 2023 | Planning workbook | Promptus appears by name. The entry says little about the architecture. |
 | Sent 14 Dec 2023 | Team update | The team mentions Promptus testing. This does not establish a model router. |
 | Created 16 Dec 2024 | ComfyUI technical guides | The surviving text connects node-based workflows with Promptus and the Cosy ecosystem. This is design documentation. |
 | Created 4 and 11 Apr 2025 | Promptus task sheet and QA workbook | Planning for workflow execution and tests of generated output delivery. The workbook title says 15 April. Its creation date is four days earlier. |
 | Created 4 Jul 2025 | Model and Cosyflow parameter catalogue | Workflow names, settings and issue tracking appear together. A model name alone would be insufficient to reproduce a run. |
 
-**Public corroboration.** The [42.uk Promptus tutorial](https://42.uk/blogs/comfyui-in-promptus-install-generate-save-workflows-full-tutorial.html) carries a 26 January 2026 byline and a 27 October revision. It documents generating an image and saving a workflow. Cosyflow is a workflow term in the records, and ComfyUI is a tool. Neither is established as an earlier name for MOMM.
+**Public corroboration.** The [42.uk Promptus tutorial](https://42.uk/blogs/comfyui-in-promptus-install-generate-save-workflows-full-tutorial.html) carries a 26 January 2026 byline and a 27 October 2026 revision. It documents generating an image and saving a workflow. Cosyflow is a workflow term in the records, and ComfyUI is a tool. Neither is established as an earlier name for MOMM.
 
 **Lesson inferred from the records.** Test the handoff. A generator can finish while the intended recipient still has no usable output. A useful regression test follows one input through generation, delivery and reopening. In review software the analogous check follows a finding from the exact input to a reproducible test and a decision. This is an interpretation of the records, with no measured historical success rate.
 
@@ -51,6 +51,7 @@ Compare the [1.18.2 protocol](https://github.com/marroccofella/skills/blob/momm-
 Compare the register's `published_date` with GitHub's `published_at` (`publishedAt` in the CLI). Creation can precede publication, as the [1.18.1 record](references/gates-1.18.1.md) illustrates. Separately, fetch tags and compare the tag's commit with `verification.revision` where recorded.
 
 ```sh
+git fetch --tags origin
 git show -s --format="%aI %H" bee672c
 git log -1 --format=%H momm-1.18.3
 gh release view momm-1.18.3 --repo marroccofella/skills --json publishedAt,tagName

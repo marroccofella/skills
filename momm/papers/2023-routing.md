@@ -15,13 +15,13 @@ Reconstructed design and proposed experiment. No historical test results are ass
 
 Anthropic announced [100K context windows](https://www.anthropic.com/news/100k-context-windows) on 11 May 2023. Meta published [Code Llama](https://ai.meta.com/research/publications/code-llama-open-foundation-models-for-code/) on 24 August. The concrete pairing here is therefore a late-August example. Long context and code specialization are reasons to try the pairing, with no guarantee of independent errors.
 
-### Proposed design
+## Proposed design
 
 Give a code specialist a small patch. Give a second reviewer the same patch and the surrounding contract. Withhold the first verdict until both have submitted a claim, a line of evidence and an input that would demonstrate the problem. A human runs the proposed checks against both revisions.
 
 Suppose the contract accepts values through 100 inclusive. A change from `n <= 100` to `n < 100` rejects 100. A review that discusses only 99 and 101 can sound thorough while missing the only changed integer.
 
-### Test and interpretation
+## Test and interpretation
 
 Compare single review, a second pass by the same model, and a different reviewer at matched time budgets. Include the faulty edit, its repair, and an unchanged control. Vary the threshold and reverse the direction of the patch. Count reproduced defects, false alarms on repairs and controls, and time to a verified decision. Record timeouts separately.
 

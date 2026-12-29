@@ -15,13 +15,13 @@ Reconstructed design and proposed experiment. No historical test results are ass
 
 Mistral announced [Mistral 7B](https://mistral.ai/news/announcing-mistral-7b/) on 27 September 2023 and described [Mixtral](https://mistral.ai/news/mixtral-of-experts/) on 11 December. Mixtral selects experts inside a model. An application router chooses which independent service receives a request. One decision does not confer permission for the other.
 
-### Proposed design
+## Proposed design
 
 Apply a data-sharing policy before scoring difficulty. Keep restricted work local, with a human fallback if the machine cannot process it. For shareable work, use a local classifier to distinguish simple transformations from ambiguous changes requiring more context. Escalate an uncertain classification only to a permitted route. Track cold starts, queue time, inference, retries and verification separately.
 
 A short change to a permissions check can have more consequences than a long documentation edit. Input length alone is a poor proxy for the cost of a mistake.
 
-### Test and interpretation
+## Test and interpretation
 
 Build a labelled set of short consequential changes, long routine edits and ambiguous tasks. Compare local-only, remote where permitted, and selective routing on the same inputs. Include a disconnected remote service. Measure missed defects among locally accepted cases, end-to-end median and 95th-percentile latency, and total cost per verified result. Inspect every attempted transfer of restricted data.
 
