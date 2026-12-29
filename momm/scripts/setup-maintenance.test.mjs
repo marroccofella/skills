@@ -325,9 +325,13 @@ await test('public shell and theme remain accessible but private ledger requires
   const page=await h.serve({method:'GET',url:'/',socket:{}},{});assert.equal(page.asset,'index.html');
   const ledger=await h.serve({method:'GET',url:'/ledger',socket:{}},{});assert.equal(ledger.status,403);
   for(const url of ['/constructor','/__proto__','/hasOwnProperty','/ledger.html','/momm-theme.css.map']){const r=await h.serve({method:'GET',url,socket:{}},{});assert.equal(r.status,404,url);}
-  const html=fs.readFileSync(new URL('../assets/setup-ui/index.html',import.meta.url),'utf8');
+  const html=fs.readFileSync(new URL('../assets/setup-ui/index.html',import.meta.url),'utf8').replace(/<!--[\s\S]*?-->/g, '');
   assert(html.indexOf('href="/momm-theme.css"')>=0&&html.indexOf('href="/momm-theme.css"')<html.indexOf('href="/styles.css"'),'theme linked before the page styles');
-  assert.match(html,/<nav class="momm-nav"[^>]*><a id="ledger-link" href="\/ledger"/,'topbar nav pill to the private ledger');
+  const nav = html.match(/<nav\s[^>]*?\bclass="momm-nav"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, 'topbar navigation present');
+  assert.equal(html.match(/\sid="ledger-link"/g)?.length, 1, 'unique ledger link ID');
+  // Both attributes must belong to the same anchor, in either order.
+  assert.match(nav[1], /<a(?=\s)(?=[^>]*\sid="ledger-link")(?=[^>]*\shref="\/ledger")[^>]*>/, 'topbar nav pill to the private ledger');
 });
 // post-update-clock-null: the POST route must answer 503 itself when no clock runs,
 // exactly as GET does, instead of trusting the handler to notice a null clock.
