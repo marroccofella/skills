@@ -75,12 +75,12 @@ try{
   for(const [name,args,expected] of [
     ['governor only',{reviewers:['codex'],governor:'codex'},[]],
     ['explicit subset',{reviewers:['claude','claude','codex','unknown'],governor:'codex'},['claude']],
-    ['automatic pool',{reviewersAuto:true,reviewers:['claude'],governor:'codex'},['codex','claude','ag-cli','copilot','grok-cli','gemini']],
+    ['automatic pool',{reviewersAuto:true,reviewers:['claude'],governor:'codex'},['codex','claude','antigravity','copilot','grok','gemini']],
     ['text without automatic selection',{attachedModalities:[],reviewers:['claude'],governor:'codex'},[]],
   ])await test(`capability version probes respect ${name}`,async()=>{
     const probes=[],context=vm.createContext({MODALITY_SUPPORT:{codex:1,claude:1,antigravity:1,copilot:1,grok:1,gemini:1},
       commandVersion:async route=>{probes.push(route);return {version:'1.2.3'};},
-      antigravityCommand:()=> 'ag-cli',grokCommand:()=> 'grok-cli',semverOf:s=>s,
+      semverOf:s=>s,
       registryEffective:(_module,args)=>({routes:{codex:{input:{image:{level:'verified'}},output:{}}},observed:args}),cellRoutable:cell=>cell?.level==='verified',os:{homedir:()=>'.'},clipped:s=>s});
     const start=source.indexOf('async function installedSemvers('),end=source.indexOf('// Report fields.',start);
     assert(start>0&&end>start);

@@ -1,5 +1,7 @@
 # MOMM 1.18.4 development notes
 
+- Setup Center links to the public download, the GitHub repository, the MOMM website, and 42.uk alongside the private review ledger.
+
 - Setup Center explains when it cannot safely open saved reviewer settings and links to permission recovery. Built-in CLI setup remains available. Once settings can be opened, refresh to resume using the saved entries.
 - Getting started, provider updates, and signed MOMM upgrades have direct links. The toolbar scrolls with the page so it cannot cover the setup controls.
 - The CLI table offers batch updates only for detected installations with a confirmed update and supported command. Antigravity retains a separately confirmed native update action. On Windows, Gemini gets additional time to report its installed version.

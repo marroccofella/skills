@@ -19,6 +19,7 @@ button, select { font: inherit; }
 button, a, select { -webkit-tap-highlight-color: transparent; }
 a { color: inherit; }
 .shell { width: min(1180px, calc(100% - 36px)); margin: 0 auto; }
+.momm-actions .momm-nav { flex-wrap: wrap; }
 
 .local-pill {
   display: inline-flex; align-items: center; gap: 8px; padding: 9px 13px;

@@ -2756,6 +2756,20 @@ async function selfTest() {
         return html.includes('class="momm-nav"') && html.includes('id="ledger-link" href="/ledger"') && html.includes('class="momm-topbar"') && js.includes("report.ledger_url");
       } catch { return false; }
     })(),
+    public_navigation_links_present: (() => {
+      try {
+        const html = fs.readFileSync(path.join(assetDir, "index.html"), "utf8").replace(/<!--[\s\S]*?-->/g, "");
+        const nav = html.match(/<nav\b[^>]*\bclass="momm-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
+        const anchors = [...nav.matchAll(/<a\b[^>]*>/g)].map(match => match[0]);
+        return [
+          "https://github.com/marroccofella/skills/releases/latest",
+          "https://github.com/marroccofella/skills",
+          "https://marroccofella.github.io/skills/momm/",
+          "https://42.uk/",
+        ].every(url => anchors.some(anchor => anchor.includes(`href="${url}"`)
+          && anchor.includes('target="_blank"') && anchor.includes('rel="noopener noreferrer"')));
+      } catch { return false; }
+    })(),
     new_panels_present_in_ui: (() => {
       try {
         const html = fs.readFileSync(path.join(assetDir, "index.html"), "utf8");
