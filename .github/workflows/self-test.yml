@@ -756,7 +756,9 @@ jobs:
           const r = spawnSync(process.execPath, ["multi-llm-review/scripts/multi-review.mjs", "--self-test", "--stream"], { encoding: "utf8" });
           const lines = r.stderr.trim().split(/\r?\n/).filter(Boolean);
           if (lines.length === 0) throw new Error("expected at least the deprecation event on stderr");
-          for (const line of lines) JSON.parse(line);
+          if (r.status !== 0) throw new Error("legacy dispatcher self-test did not pass");
+          const events = lines.map((line) => JSON.parse(line));
+          if (!events.some(({ event }) => event === "deprecated")) throw new Error("deprecation event missing");
           console.log(`ok: ${lines.length} stderr line(s), all valid JSON`);
       - name: Legacy install alias forwards (dry run)
         if: ${{ !cancelled() }}
@@ -865,4 +867,5 @@ jobs:
           node scripts/momm-site-visuals.test.mjs
           node scripts/preview-module.test.mjs
           node scripts/ci-runner-report.test.mjs
+          node docs/dom-tts/legacy-tray-0.3.1/verify-packet.cjs
           exit $failed

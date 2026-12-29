@@ -12,6 +12,11 @@ Publication-only changes:
 2. scripts/install-dom-tts.ps1: omit a personal email from generated author
    metadata; preserve Prof Dom Marrocco and https://42.uk attribution.
 
+3. package-lock.json: update the transitive ws resolution from 8.20.0 to
+   8.23.1, matching Dependabot PR #84. The original installed hash stays in
+   original-source-hashes.json. The packet manifest verifies the updated public
+   lockfile. The archive does not include installed dependencies.
+
 Everything else in the original allowlist retains its installed bytes. New
 example settings are deliberately conservative: no global transcript discovery,
 no microphone, no automatic voice shell, no cloud provider and no startup speech.
