@@ -1,6 +1,8 @@
 # 1.18.1 gate record — released 4 November 2026
 
-The signed tag `momm-1.18.1` was published on 4 November 2026 at 20:44:42 UTC on `99b5819`, the squash
+GitHub records creation at 20:44:42 UTC and publication at 20:45:04 UTC on 4 November 2026
+for the [release](https://github.com/marroccofella/skills/releases/tag/momm-1.18.1).
+The signed tag `momm-1.18.1` points to `99b5819`, the squash
 merge of sealed candidate `d6ab7cf` with its tree unchanged. This record was completed after the tag;
 later documentation changes do not retag the release or change its seal.
 

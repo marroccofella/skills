@@ -6,13 +6,17 @@ material findings and records its decisions in your private project dashboard.
 [Overview](https://marroccofella.github.io/skills/momm/) ·
 [Get started](https://marroccofella.github.io/skills/momm/start.html) ·
 [Update safely](https://marroccofella.github.io/skills/momm/updates.html) ·
-[Public development evidence](https://marroccofella.github.io/skills/momm/evidence.html)
+[Public development evidence](https://marroccofella.github.io/skills/momm/evidence.html) ·
+[Project history](HISTORY.md) · [Five retrospective white papers](papers/README.md)
 
 ## Install only MOMM
 
+Start with the [signed release guide](https://marroccofella.github.io/skills/momm/releases/bootstrap.html).
+Follow “Prepare an exact public stable release” and verify the signing identity
+and package hash before running the installer. From the root of the verified
+checkout, preview installation. This example uses Codex.
+
 ```text
-git clone https://github.com/marroccofella/skills.git
-cd skills
 node momm/scripts/install.mjs --target codex --dry-run
 ```
 
@@ -63,6 +67,12 @@ Check is information only. Preview verifies a staged signed release. Apply needs
 your explicit choice; changed policy additionally needs `--accept-protocol`.
 Nothing updates in the background. Read [the update and recovery contract](references/updating.md)
 before the first update, including the gitsign prerequisite and legacy bootstrap.
+
+The [current review protocol](SKILL.md#validate-completion-not-just-dispatch)
+judges the resulting code. A diff quote may keep its markers or omit them for
+one side of a single hunk. Record the governor's decisions in the private ledger.
+[1.18.3](references/release-1.18.3.md) preserves ledger contents and permissions
+through upgrades and rollback.
 
 ## Read the contract
 
