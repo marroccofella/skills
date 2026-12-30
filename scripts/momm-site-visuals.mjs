@@ -50,7 +50,11 @@ export function releasePanel(manifest, published = false) {
   }
   const entry=manifest.momm_releases.find(r=>r.version===manifest.momm);
   if(!entry)throw Error('Current release changelog missing');
-  return `<section class="release-panel" id="latest"><div><p class="eyebrow">${published?'CURRENT STABLE RELEASE':'VERSION IN THIS CHECKOUT · PUBLICATION NOT RECORDED'}</p><h2>MOMM <span>${esc(manifest.momm)}</span></h2><a href="https://github.com/marroccofella/skills/releases/tag/${esc(entry.tag)}">${published?'Published release':'Check publication'} ↗</a></div><div><h3>What changed in this patch</h3><ul>${entry.changes.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><a href="releases/${esc(manifest.momm)}.html">Full release notes →</a> · <a href="releases/index.html">Every version →</a></div></section>`;
+  const releasesUrl='https://github.com/marroccofella/skills/releases';
+  const publication=published
+    ? {heading:'CURRENT STABLE RELEASE',href:releasesUrl+'/tag/'+esc(entry.tag),label:'Published release'}
+    : {heading:'VERSION IN THIS CHECKOUT · PUBLICATION NOT RECORDED',href:releasesUrl,label:'Check publication'};
+  return `<section class="release-panel" id="latest"><div><p class="eyebrow">${publication.heading}</p><h2>MOMM <span>${esc(manifest.momm)}</span></h2><a href="${publication.href}">${publication.label} ↗</a></div><div><h3>What changed in this patch</h3><ul>${entry.changes.map(x=>`<li>${esc(x)}</li>`).join('')}</ul><a href="releases/${esc(manifest.momm)}.html">Full release notes →</a> · <a href="releases/index.html">Every version →</a></div></section>`;
 }
 export function tourSection(tour, version) {
   const stale=tour.version!==version;

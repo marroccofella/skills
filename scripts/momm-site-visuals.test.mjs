@@ -14,6 +14,10 @@ assert.equal((html.match(/<desc /g)||[]).length,5,'each chart needs an accessibl
 assert(html.includes('zero-second reviews. claude'), 'description punctuation must preserve word endings');
 assert.throws(()=>releasePanel({momm:'9.0.0',momm_releases:[]}),/changelog missing/);
 const release=releasePanel({momm:'9.0.0',momm_releases:[{version:'9.0.0',tag:'momm-9.0.0',changes:['<script>not markup</script>']}]});
+assert(!release.includes('/releases/tag/'),'A sealed candidate has no public tag yet');
+assert(release.includes('href="https://github.com/marroccofella/skills/releases">Check publication'));
+const livePanel=releasePanel({momm:'9.0.0',momm_releases:[{version:'9.0.0',tag:'momm-9.0.0',changes:[]}]},true);
+assert(livePanel.includes('href="https://github.com/marroccofella/skills/releases/tag/momm-9.0.0">Published release'));
 const development=releasePanel({momm:'1.17.3',momm_development:{version:'1.18.0',stable:'1.17.3',notes_path:'momm/references/release-1.18.0.md'},momm_releases:[]});
 assert(development.includes('LOCAL DEVELOPMENT · NOT RELEASED'));
 assert(!development.includes('/releases/tag/'),'unfinished development must not invent a public tag link');

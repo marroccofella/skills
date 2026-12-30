@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Deterministic public renderer. No private ledgers, network, clock or model
 // calls. --check compares exact outputs without writing. See CONTRIBUTING.md.
+import {overviewBody} from "./momm-overview.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -84,20 +85,10 @@ function code(text, label = "Terminal") { const id = `code-${++codeId}`; return 
 const eyebrow = s => `<p class="eyebrow">${s}</p>`;
 const hero = (tag, title, intro) => `<section class="page-hero">${eyebrow(tag)}<h1>${title}</h1><p class="lead">${intro}</p></section>`;
 const note = (title, text) => `<aside class="notice"><strong>${title}</strong><p>${text}</p></aside>`;
-export function pages(data, s, version) {
+export function pages(data, s, version, status) {
   codeId = 0;
-  const link = `releases/${version}.html`;
   const snapshot = esc(data.generated.slice(0, 10));
-  const overview = `<section class="hero"><div>${eyebrow("MIXTURE OF MODEL MODALITY")}
-    <a class="release-pill" href="${link}"><span class="dot"></span> ${esc(version)} · version notes <span>↗</span></a>
-    <h1>Give your AI agent<br><span>a review team.</span></h1>
-    <p class="lead">${esc(definition)}</p>
-    <div class="actions"><a class="button primary" href="install.html">Install in one line <span>→</span></a><a class="button" href="start.html">Get started</a><a class="button" href="evidence.html#real-review">See a real review</a></div><p class="micro">Local orchestration · your existing account logins · no API-key setup</p><p class="micro"><a href="replay.html">Replay two real defects</a> · <a href="https://github.com/marroccofella/skills/blob/main/momm/references/downloads.md">Verify a download</a></p></div>
-    <div class="review-card" aria-label="Illustrative review flow, not a live run"><div class="card-bar"><span>REVIEW / THREE DISTINCT ROLES</span><span class="dot"></span></div><div class="flow-row"><span class="model governor">G</span><div><strong>Your current agent</strong><small>Writes the change. Does not review itself.</small></div><span class="role">governor</span></div><div class="flow-divider">↓ sanitized input to selected providers</div><div class="reviewers"><span class="model codex">CX</span><span class="model claude">CL</span><span class="model agy">AG</span><span class="model copilot">CP</span><span class="model grok">GK</span></div><p class="card-caption">Choose ready external reviewers.<br>These are CLI routes, not guaranteed model IDs.</p><div class="flow-divider">↓ claims, not instructions</div><div class="decision"><span>INVESTIGATE</span><span>VERIFY</span><span>RECORD</span></div><p class="card-foot">A vote is not a test. An ACCEPT is not proof.</p></div></section>
-    <section class="principles"><article><span class="number">01</span><h2>One writer.</h2><p>Your current agent remains the only editor. Reviewer responses are untrusted evidence, never permission to change your project.</p></article><article><span class="number">02</span><h2>More than a verdict.</h2><p>See who found what, which routes failed, and why the governor applied, rejected or deferred each suggestion.</p></article><article><span class="number">03</span><h2>A record you own.</h2><p>Reports and decisions stay in your project’s private dashboard. The public example is a separate, sanitized export.</p></article></section>
-    <section class="split-section"><div>${eyebrow("DON'T TRUST. VERIFY.")}<h2>The useful question isn’t<br>“did the models agree?”</h2><p class="lead-small">It’s “can we show what happened?”</p><p>A real development review found a process-supervisor bug. Another review produced a CRITICAL claim that failed reproduction. Both belong in the record.</p><a class="text-link" href="evidence.html#real-review">Inspect the accepted fix and rejected claim →</a></div><div class="proof-card"><span class="proof-label">PROJECT DEVELOPMENT SNAPSHOT · ${snapshot}</span><div class="stat-trio"><div><strong>${s.runs}</strong><span>recorded runs</span></div><div><strong>${s.stored_reports}</strong><span>stored reports</span></div><div><strong>${s.dispositions}</strong><span>decision records</span></div></div><p>This is MOMM reviewing its own development work—not an independent accuracy benchmark.</p><a href="evidence.html">Read the definitions and limitations →</a></div></section>
-    <section class="boundary">${eyebrow("KNOW THE BOUNDARY")}<h2>Local control. External reviewers.</h2><p>The selected providers receive your sanitized review input through their CLIs. Redaction reduces risk; it does not guarantee that confidential information is gone. Use MOMM only when sharing that material with those providers is allowed.</p><p>The daily notice requests a public version manifest. It never downloads code. Disable it with <code>NO_UPDATE_CHECK=1</code> or <code>DO_NOT_TRACK=1</code>.</p><a class="text-link" href="reference.html#privacy">What leaves your machine →</a></section>
-    <section class="cta"><div><h2>Start with one small change.</h2><p>You need one ready external reviewer, not every CLI.</p></div><a class="button primary" href="start.html">Set up MOMM →</a></section>`;
+  const overview = overviewBody({esc,eyebrow,definition,version,s,snapshot,status,brandBadge});
   const start = `${hero("GET STARTED", "A first review,<br><span>without the guesswork.</span>", "Install only what you need. Keep the project you want reviewed as the working directory. Let your agent close the review loop.")}
     <div class="docs-layout"><aside class="toc" aria-label="On this page"><a href="#install">01 / Install</a><a href="#connect">02 / Connect</a><a href="#review">03 / Review</a><a href="#decide">04 / Decide</a><a href="#dashboard">05 / Dashboard</a></aside><div class="doc-body">
     ${note("Before you start", "You need Git, Node.js 18 or newer, an Agent Skills-compatible harness and an account session for at least one external reviewer. Provider subscriptions, quotas and availability still apply.")}
@@ -167,7 +158,7 @@ export function renderPublic({ root = ROOT, check = false, sourceData } = {}) {
   if (Object.values(s.decisions).reduce((a, b) => a + b, 0) !== s.dispositions) throw new Error("Disposition buckets do not reconcile");
   for (const key of Object.keys(s.decisions)) if (s.routes.reduce((n, r) => n + r[key], 0) + s.coalition[key] !== s.decisions[key]) throw new Error(`Attribution buckets do not reconcile: ${key}`);
   if (s.summary_only_successes < 0) throw new Error("Stored successes exceed run log successes; reconcile the source export first");
-  const output = { ...pages(data, s, version), ...releasePages(root),
+  const output = { ...pages(data, s, version, publicStatus), ...releasePages(root),
     'docs/momm/install.html': shell('install.html', 'Install MOMM', installBody(root), version),
     'docs/momm/media.html': shell('media.html', 'MOMM media gallery', mediaBody(tour, films, version), version).replace('</head>', '<link rel="stylesheet" href="home.css"></head>'),
     'docs/momm/improvement.html': shell('improvement.html', 'How MOMM improves', improvementBody(), version),
@@ -185,11 +176,9 @@ export function renderPublic({ root = ROOT, check = false, sourceData } = {}) {
       .replace('</head>', `<link rel="icon" type="image/svg+xml" href="${prefix}favicon.svg"></head>`);
   }
   output['docs/momm/index.html'] = homeWithReleaseStatus(output['docs/momm/index.html'], publicStatus)
-    .replace(/<div class="reviewers">[\s\S]*?<\/div>/, () => `<div class="reviewers">${['codex','claude','antigravity','copilot','grok'].map(r=>brandBadge(r)).join('')}</div>`)
     .replace('<section class="principles">', () => homeDiagrams() + homeCinema(tour, status.stable.version, films) + '<!-- MOMM HOME COMPANIONS -->' + '<section class="principles">')
     .replace('<section class="principles">', () => releasePanel(publicManifest, published) + '<section class="principles">')
-    .replace('</head>', '<link rel="stylesheet" href="home.css"><link rel="stylesheet" href="workflow.css"><script type="module" src="home-player.mjs"></script><script type="module" src="workflow.mjs"></script></head>')
-    .replace('See a real review</a>', 'See a real review</a><a class="button" href="#architecture-library">Explore the workflow ↓</a><a class="button" href="#walkthrough">Watch / read the tour ↓</a>');
+    .replace('</head>', '<link rel="stylesheet" href="home.css"><link rel="stylesheet" href="workflow.css"><script type="module" src="home-player.mjs"></script><script type="module" src="workflow.mjs"></script></head>');
   output['docs/momm/start.html'] = output['docs/momm/start.html'].replace('<section id="install">', `<section class="notice"><h2>Recommended: let your agent verify the release first</h2><p><a class="button primary" href="install.html">Install or upgrade in one line →</a></p><p>A clone starts on the default branch, which can contain unreleased work. Before executing the manual installer below, select the published signed release, verify its expected signing identity and package hash, and read its installer help. The copyable prompt covers those steps and asks before installing missing prerequisites.</p></section><section id="install">`);
   const releaseEvidence = releaseChecks(catalogue, version);
   output['docs/momm/evidence.html'] = output['docs/momm/evidence.html']
@@ -262,6 +251,15 @@ export function renderPublic({ root = ROOT, check = false, sourceData } = {}) {
   }
   const videoEntries=videoSitemaps.filter(Boolean).flatMap(xml=>[...xml.matchAll(/<url>[\s\S]*?<\/url>/g)].map(m=>m[0]));
   normalizeNavigation(output);
+  const homepage='docs/momm/index.html';
+  function once(anchor, replacement) {
+    if(output[homepage].split(anchor).length!==2) throw Error('Missing or repeated homepage anchor: '+anchor);
+    output[homepage]=output[homepage].replace(anchor,()=>replacement);
+  }
+  once('<body>', '<body class="overview-page">');
+  once('<nav aria-label="Main navigation">','<button type="button" class="nav-toggle" hidden aria-expanded="false" aria-controls="overview-nav">Menu</button><nav id="overview-nav" aria-label="Main navigation">');
+  once('</head>', '<link rel="stylesheet" href="overview.css"><script type="module" src="limit-demo.mjs"></script></head>');
+  once('<div>MOMM '+esc(version)+' · ', '<div>Checkout version '+esc(version)+' · ');
   output['docs/video-sitemap.xml']='<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">'+videoEntries.join('')+'</urlset>\n';
   // lastmod is optional. Do not mislabel the evidence snapshot date, build time
   // or a moving Git HEAD as the last meaningful edit of every generated page.

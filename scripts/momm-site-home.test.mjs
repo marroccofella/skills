@@ -123,3 +123,32 @@ main.readyState=0;links[0].dataset.time='34.08';await links[0].click(click);list
 main.play=()=>Promise.reject(Error('blocked'));await links[0].click(click);assert(status.textContent.includes('did not start'));
 main.readyState=1;main.play=()=>{main.currentTime=0;return Promise.resolve();};links[0].dataset.time='189.3';await links[0].click(click);assert.equal(main.currentTime,189.3,'reapply chapter seek if initial media playback resets it');
 console.log('Homepage: one approved introduction, in-page playable thumbnails, exact seeking, one audio stream, fallback links, one architecture overview and held-media exclusion pass.');
+
+{
+  const {checkLimit,mountDemo}=await import('../docs/momm/limit-demo.mjs');
+  assert.deepEqual(checkLimit(false).map(t=>t.actual),[true,false,false]);
+  assert.deepEqual(checkLimit(true).map(t=>t.actual),[true,true,false]);
+  const nodes=new Map(), tests=[0,1,2].map(()=>({dataset:{}}));
+  const root={dataset:{},querySelector(key){if(!nodes.has(key))nodes.set(key,{});return nodes.get(key)},querySelectorAll(){return tests}};
+  const button=root.querySelector('button');
+  button.addEventListener=(type,fn)=>{assert.equal(type,'click');button.click=fn};
+  mountDemo(root);
+  for(const expected of [false,true,false]){
+    assert.equal(root.querySelector('[data-score]').textContent,expected?'3/3 passed':'2/3 passed');
+    assert.equal(root.querySelector('[data-operator]').textContent,expected?'<=':'<');
+    assert.equal(tests[2].dataset.pass,'true');
+    assert.equal(tests[1].dataset.pass,String(expected));
+    button.click();
+  }
+  assert.doesNotThrow(()=>mountDemo({querySelector:()=>null,querySelectorAll:()=>[]}));
+  assert(home.includes('aria-controls="overview-nav"')&&home.includes('id="overview-nav"'));
+  for(const resource of ['limit-demo.mjs','overview.css']){
+    assert(home.includes('"'+resource+'"'));
+    assert(fs.existsSync(new URL('../docs/momm/'+resource,import.meta.url)));
+  }
+  const {overviewBody}=await import('./momm-overview.mjs');
+  const options={esc:String,eyebrow:String,definition:'Skill',version:'1.18.4',brandBadge:String,s:{},snapshot:'test'};
+  assert(!overviewBody(options).includes('class="what-changed"'));
+  assert(overviewBody({...options,status:{stable:{version:'1.18.4'}}}).includes('1.18.4 · Released'));
+  assert(overviewBody({...options,status:{candidate:{version:'1.18.4'}}}).includes('1.18.4 · Under test'));
+}
