@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two bugs caught in MOMM reviews · 42.uk</title>
+<meta name="description" content="Replay a timeout bug and a dashboard race with two small local simulations. Follow the tests, fixes and release history.">
+<style>
+:root{color-scheme:dark;--ink:#f3f8f6;--mint:#80f4bd;--rule:#38534b}*{box-sizing:border-box}
+body{margin:auto;max-width:950px;padding:30px clamp(18px,5vw,56px);background:#091813;color:var(--ink);font:17px/1.6 system-ui}
+a{color:var(--mint);text-underline-offset:4px}nav,footer{display:flex;gap:20px;flex-wrap:wrap}nav a:first-child{margin-right:auto;font-weight:bold}
+h1,h2{line-height:1.12;letter-spacing:-.04em}h1{font-size:clamp(40px,7vw,74px);margin:48px 0 15px}h2{font-size:clamp(24px,4vw,36px)}
+p{max-width:68ch;color:#c8dad2}section,footer{border-top:1px solid var(--rule);margin-top:36px;padding-top:22px}
+button{font:inherit;font-weight:bold;padding:10px 20px;border:0;background:var(--mint);color:#061812;border-radius:9px;cursor:pointer}
+output{display:block;white-space:pre-wrap;font:16px/1.7 ui-monospace,monospace;padding:18px 0}
+small{color:var(--mint);letter-spacing:.1em}code{overflow-wrap:anywhere}
+</style></head>
+<body>
+<nav><a href="index.html">◆ MOMM</a><a href="evidence.html">Evidence</a><a href="install.html">Install</a></nav>
+<main>
+<h1>What did the review catch?</h1>
+<p>Replay two real defects with small simulations of the event order. Each example runs in this page. It uses no account, project files or model requests.</p>
+<section>
+<small>01 / PROCESS SUPERVISION</small>
+<h2>The timeout that looked like a normal exit</h2>
+<p>A reviewer check took too long. Its timer stopped the process, but the original exit handler answered first. The fix records the timeout before the process closes.</p>
+<button type="button" id="timeout">Replay timeout</button>
+<output id="timeoutResult" aria-live="polite"></output>
+<a href="https://github.com/marroccofella/skills/blob/main/momm/references/release-1.13.0.md">Read the 1.13.0 regression record</a>
+</section>
+<section>
+<small>02 / SETUP CENTER</small>
+<h2>Reopening a panel hid a failed save</h2>
+<p>A settings save is pending. Open the panel again, then let the save fail. The extra refresh used to make the important failure look stale. The fix in PR #92 skips that refresh while the save is in progress.</p>
+<button type="button" id="save">Replay save</button>
+<output id="saveResult" aria-live="polite"></output>
+<a href="https://github.com/marroccofella/skills/pull/92">Inspect the fix and its test in PR #92</a>
+</section>
+</main>
+<footer><a href="install.html">Try MOMM</a><a href="https://github.com/marroccofella/skills/releases">Release files</a><a href="https://42.uk/">42.uk</a></footer>
+<script>
+function timeout(fixed) {
+  let expired = false, answer;
+  const close = [() => { answer ??= expired ? 'timeout' : 'ordinary exit' }];
+  if (fixed) expired = true;
+  else close.push(() => { answer ??= 'timeout' });
+  close.forEach(listener => listener());
+  return answer;
+}
+function save(fixed) {
+  let generation = 0;
+  const saving = true, saveRequest = ++generation;
+  if (!fixed || !saving) generation++;
+  return saveRequest === generation ? 'recovery shown, further writes blocked' : 'save failure hidden';
+}
+for (const [id,simulate] of Object.entries({timeout,save})) {
+  document.getElementById(id).onclick = () => {
+    document.getElementById(id+'Result').textContent = 'Before   '+simulate(false)+'\nAfter    '+simulate(true);
+  };
+}
+</script>
+</body></html>
