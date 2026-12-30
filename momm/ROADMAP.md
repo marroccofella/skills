@@ -197,8 +197,8 @@ issuer registration, native activation, backend release observer or reviewer-poo
 eligibility is inferred. The issued-key shadow worker remains separate and disabled.
 
 **Release metadata:** The dispatcher and `versions.json` (`momm`) name the
-current release. Today they say **1.18.3**. See the
-[ledger-preservation notes](references/release-1.18.3.md).
+candidate under test. Today they say **1.18.4**. See the
+[setup and download notes](references/release-1.18.4.md).
 Stable is **1.18.3**, signed tag `momm-1.18.3`.
 The exact publication commit passed [main CI](https://github.com/marroccofella/skills/actions/runs/52123459899)
 and the [signed release workflow](https://github.com/marroccofella/skills/actions/runs/52131293544).

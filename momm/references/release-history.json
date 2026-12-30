@@ -312,5 +312,12 @@
       "matrix_run": "52123459899",
       "signing_run": "52131293544"
     }
+  },
+  {
+    "version": "1.18.4",
+    "kind": "version-notes",
+    "source_url": "https://github.com/marroccofella/skills/blob/main/momm/references/release-1.18.4.md",
+    "notes_path": "momm/references/release-1.18.4.md",
+    "summary": "Guided setup and CLI updates, recovery for saved reviewers, dashboard links and a verifiable source archive."
   }
 ]
