@@ -315,9 +315,16 @@
   },
   {
     "version": "1.18.4",
-    "kind": "version-notes",
-    "source_url": "https://github.com/marroccofella/skills/blob/main/momm/references/release-1.18.4.md",
+    "kind": "release",
+    "source_url": "https://github.com/marroccofella/skills/releases/tag/momm-1.18.4",
     "notes_path": "momm/references/release-1.18.4.md",
-    "summary": "Guided setup and CLI updates, recovery for saved reviewers, dashboard links and a verifiable source archive."
+    "summary": "Guided setup and CLI updates, recovery for saved reviewers, dashboard links and a verifiable source archive.",
+    "tag": "momm-1.18.4",
+    "published_date": "2026-12-30T23:11:20Z",
+    "verification": {
+      "revision": "1ae1bd9d1a6a059b66a7cab32ee37b75272f3541",
+      "matrix_run": "52644290534",
+      "signing_run": "52858696608"
+    }
   }
 ]

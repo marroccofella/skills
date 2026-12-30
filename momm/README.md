@@ -73,6 +73,8 @@ judges the resulting code. A diff quote may keep its markers or omit them for
 one side of a single hunk. Record the governor's decisions in the private ledger.
 [1.18.3](references/release-1.18.3.md) preserves ledger contents and permissions
 through upgrades and rollback.
+[1.18.4](references/release-1.18.4.md) adds guided CLI updates,
+reviewer recovery and a [verifiable source download](https://github.com/marroccofella/skills/releases/tag/momm-1.18.4).
 
 ## Read the contract
 
