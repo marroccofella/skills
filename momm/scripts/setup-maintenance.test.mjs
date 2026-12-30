@@ -36,6 +36,18 @@ async function report(grok = {code:0,stdout:'{}'}, grokPath = 'grok') {
   vm.runInContext(source.slice(start,end)+'\nfetchJson=async()=>({version:"1.0.0"}); this.core={maintenanceReport,compareVersions};',context);
   return {value:await context.core.maintenanceReport('codex'),calls,compare:context.core.compareVersions};
 }
+await test('native updater clears previous activity only after a decision', async()=>{
+  const app=fs.readFileSync(new URL('../assets/setup-ui/app.js',import.meta.url),'utf8');
+  let listener,receipt;
+  const nodes={};
+  const querySelector=id=>nodes[id]??={innerHTML:'old',textContent:'old'};
+  const code=app.slice(app.indexOf("standardNativeButton?.addEventListener('click'")).split('\n});')[0]+'\n});';
+  vm.runInNewContext(code,{standardNativeButton:{addEventListener:(type,fn)=>listener=fn},document:{querySelector},launchAction:async()=>receipt,standardBatchProgress:{},ACTION_LABELS:{},ACTION_REASONS:{}});
+  for(receipt of [null,{status:'launch_requested'},{status:'blocked'}]){
+  const a=querySelector('#standard-update-activity'),e=querySelector('#standard-update-elapsed');
+  a.innerHTML=e.textContent='old';await listener();assert.equal(a.innerHTML,receipt?'':'old');assert.equal(e.textContent,receipt?'':'old');
+  }
+});
 await test('inventory includes the controller version without self review',async()=>{const r=await report();assert.equal(r.value.cli_updates.length,6);assert.equal(r.value.cli_updates.find(x=>x.agent==='codex').current,'1.0.0');assert(r.calls.includes('other'));});
 await test('Grok maintenance works with a resolved executable outside PATH',async()=>{
   const r=await report({code:0,stdout:'{"latestVersion":"1.0.0","updateAvailable":false}'},'C:/fixture/.grok/bin/grok.exe');
@@ -325,9 +337,13 @@ await test('public shell and theme remain accessible but private ledger requires
   const page=await h.serve({method:'GET',url:'/',socket:{}},{});assert.equal(page.asset,'index.html');
   const ledger=await h.serve({method:'GET',url:'/ledger',socket:{}},{});assert.equal(ledger.status,403);
   for(const url of ['/constructor','/__proto__','/hasOwnProperty','/ledger.html','/momm-theme.css.map']){const r=await h.serve({method:'GET',url,socket:{}},{});assert.equal(r.status,404,url);}
-  const html=fs.readFileSync(new URL('../assets/setup-ui/index.html',import.meta.url),'utf8');
+  const html=fs.readFileSync(new URL('../assets/setup-ui/index.html',import.meta.url),'utf8').replace(/<!--[\s\S]*?-->/g, '');
   assert(html.indexOf('href="/momm-theme.css"')>=0&&html.indexOf('href="/momm-theme.css"')<html.indexOf('href="/styles.css"'),'theme linked before the page styles');
-  assert.match(html,/<nav class="momm-nav"[^>]*><a id="ledger-link" href="\/ledger"/,'topbar nav pill to the private ledger');
+  const nav = html.match(/<nav\s[^>]*?\bclass="momm-nav"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, 'topbar navigation present');
+  assert.equal(html.match(/\sid="ledger-link"/g)?.length, 1, 'unique ledger link ID');
+  // Both attributes must belong to the same anchor, in either order.
+  assert.match(nav[1], /<a(?=\s)(?=[^>]*\sid="ledger-link")(?=[^>]*\shref="\/ledger")[^>]*>/, 'topbar nav pill to the private ledger');
 });
 // post-update-clock-null: the POST route must answer 503 itself when no clock runs,
 // exactly as GET does, instead of trusting the handler to notice a null clock.
@@ -633,6 +649,47 @@ await test('review Bumblers need the private session and same origin, and hide i
   await handler({},true,{...stubs,readBody:async(_,bytes)=>{limit=bytes;return longest;}}).serve({...request,method:'POST'},{});
   assert(Buffer.byteLength(JSON.stringify(longest))<=limit,'the request limit fits the longest allowed guidance');
 });
+await test('protected reviewer settings return a dashboard status and still refuse writes',async()=>{
+  const fail=code=>()=>{throw Object.assign(Error('C:/hidden/settings'),{code});};
+  const bumbler=fail('BUMBLER_SETTINGS_REFUSED');
+  const registry=fail('MOMM_EVIDENCE_PERMISSIONS');
+  const stubs={listBumblers:bumbler,saveBumbler:bumbler,reviewerRegistryStore:()=>({snapshot:registry,command:registry})};
+  const request={socket:{},headers:{host:'127.0.0.1:1',origin:'http://127.0.0.1:1'}};
+  for(const url of ['/api/reviewers?q=&state=visible&offset=0','/api/bumblers']){
+    const serve=handler({op:'save'},true,stubs).serve;
+    const read=await serve({...request,url,method:'GET'},{});
+    assert.equal(read.status,200);
+    assert.equal(read.value.code,'private_store_unavailable');
+    assert.equal(read.value.storage_status,'unavailable');
+    assert.doesNotMatch(JSON.stringify(read.value),/hidden|profiles|bumblers/);
+    assert.equal((await serve({...request,url,method:'POST'},{})).status,409);
+    assert.equal((await handler({},false,stubs).serve({...request,url,method:'GET'},{})).status,403);
+  }
+  const probe=await handler({},true,stubs).serve({...request,url:'/api/bumblers/probe?name=bee',method:'GET'},{});
+  assert.equal(probe.status,409,'a probe refusal must be distinct from successful probe output');
+  assert.match(probe.value.note,/reviewer settings/i);
+  for(const [code,status] of [['registry_busy',409],['invalid_state',409],['invalid_configuration',409],['unsupported_schema',409],['EACCES',200],['EPERM',200]]){
+    const serve=handler({},true,{reviewerRegistryStore:()=>({snapshot:fail(code)})}).serve;
+    const result=await serve({...request,url:'/api/reviewers',method:'GET'},{});
+    assert.equal(result.status,status);
+    assert.equal(result.value.code,code==='registry_busy'?code:status===200?'private_store_unavailable':'reviewer_settings_invalid');
+    assert.doesNotMatch(result.value.error,/hidden/);
+  }
+  const damaged=handler({},true,{listBumblers:fail('BUMBLER_SETTINGS_INVALID')}).serve;
+  const badFile=await damaged({...request,url:'/api/bumblers',method:'GET'},{});
+  assert.equal(badFile.status,409);
+  assert.equal(badFile.value.storage_status,'invalid');
+  assert.doesNotMatch(badFile.value.error,/hidden/);
+  const unexpected=handler({},true,{reviewerRegistryStore:()=>({snapshot:fail('UNEXPECTED')})}).serve;
+  const fault=await unexpected({...request,url:'/api/reviewers',method:'GET'},{});
+  assert.equal(fault.status,500);
+  assert.equal(fault.value.code,'reviewer_settings_error');
+  assert.doesNotMatch(fault.value.error,/hidden/);
+  const malformedRequest=handler({},true,{readBody:async()=>{throw Object.assign(new SyntaxError('fixture-only'),{code:'invalid_request_json'});}}).serve;
+  const malformed=await malformedRequest({...request,url:'/api/reviewers',method:'POST'},{});
+  assert.equal(malformed.status,400);
+  assert.equal(malformed.value.code,'invalid_request_json');
+});
 await test('reviewer settings enforce session, same origin, methods and structured store errors',async()=>{
   let writes=0;const store={snapshot:()=>({revision:0,profiles:[]}),command:()=>{writes++;return {revision:1};}};
   const serve=handler({},true,{reviewerRegistryStore:()=>store}).serve;
@@ -717,13 +774,18 @@ await test('six CLI rows include controller, unknown latest and explicit native 
   const c=ui();const names=['codex','claude','gemini','antigravity','copilot','grok'];
   c.init({platform:'win32',providers:Object.fromEntries(names.map(n=>[n,{label:n,docs:'https://example.invalid'}]))},null);
   const html=names.map(agent=>c.core.cliRow({agent,current:'1.0.0',latest:null,source:'unavailable',status:'unknown',installed:true,update_command:'native update',installation:{kind:'native'}})).join('');
-  assert.equal((html.match(/<tr>/g)||[]).length,6);assert.match(html,/Controller \(not a reviewer\)/);assert.match(html,/Check \/ update/);assert(!html.includes('null'));assert(!html.includes('undefined'));
+  assert.equal((html.match(/<tr>/g)||[]).length,6);assert.match(html,/Controller \(not a reviewer\)/);assert.match(html,/Run native updater/);assert(!html.includes('null'));assert(!html.includes('undefined'));
 });
 await test('batch checkbox appears only for rows with a verified update command',()=>{
   const c=ui();c.init({platform:'win32',providers:{codex:{label:'Codex',docs:'x'},grok:{label:'Grok',docs:'x'},gemini:{label:'Gemini',docs:'x'}}},null);
   const ok=c.core.cliRow({agent:'codex',current:'1.0.0',latest:'1.1.0',source:'npm',status:'update_available',installed:true,update_command:'npm install -g --prefix p @openai/codex@latest',installation:{kind:'npm'}});
   const managed=c.core.cliRow({agent:'grok',current:'1.0.0',latest:null,source:'x',status:'unknown',installed:true,update_command:null,installation:{kind:'unknown'}});
   const missing=c.core.cliRow({agent:'gemini',current:null,latest:'1.0.0',source:'npm',status:'missing',installed:false,update_command:'npm install -g @google/gemini-cli@latest',installation:{kind:'unknown'}});
+  const current=c.core.cliRow({agent:'codex',current:'1.1.0',latest:'1.1.0',source:'npm',status:'current',installed:true,update_command:'npm install -g @openai/codex@latest',installation:{kind:'npm'}});
+  const unknown=c.core.cliRow({agent:'codex',current:'1.1.0',latest:null,source:'npm',status:'unknown',installed:true,update_command:'npm install -g @openai/codex@latest',installation:{kind:'npm'}});
+  assert.doesNotMatch(current,/data-batch|data-maint-action="update"/);
+  assert.doesNotMatch(unknown,/data-batch/);
+  assert.match(unknown,/Run updater/);
   assert.match(ok,/data-batch="codex"/);assert(!managed.includes('data-batch'),'package-manager-owned rows are not batchable');assert(!missing.includes('data-batch'),'missing CLIs are not batchable');
   assert.equal((ok+managed+missing).match(/<tr>/g).length,3);
 });
@@ -2112,6 +2174,7 @@ await test('a batch stops after unobserved version evidence',async()=>{
 });
 await test('batch activity retains observed versions, the refusal, and skipped providers after refresh',async()=>{
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;
+  Object.assign(c.getMaintenance().cli_updates.find(item=>item.agent==='grok'),{latest:'1.1.0',status:'update_available'});
   let actions=0;c.setApi(async()=>({launched:++actions===1}));
   c.waitForVersionChange=async(agent,before,row)=>{
     assert.equal(agent,'codex');assert.match(row.detail,/first version check/);
@@ -2130,16 +2193,18 @@ await test('a previous batch summary cannot hide a current connection-check oper
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.core.toggleBatch('codex',true);c.setApi(async()=>({launched:false}));await c.core.runBatchUpdate();
   c.setApi(async p=>p.startsWith('/api/status')?new Promise(()=>{}):{});c.core.refresh();assert.match(c.node('#operation-status').textContent,/Checking reviewer discovery/);
 });
-await test('an individual verification is visible in the sticky operation status while awaiting its result',async()=>{
+await test('an individual verification is visible in the operation status while awaiting its result',async()=>{
   const c=ui();c.init(dashboardSession,null);c.setReport({routes:[{agent:'copilot',role:'reviewer',installed:true,ready:true}]});c.setApi(async()=>new Promise(()=>{}));c.core.runTest('copilot');await flush();assert.match(c.node('#operation-status').textContent,/Verifying.*connection/i);
 });
 await test('a terminal update cannot start while the same provider has a live check in flight',async()=>{
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.setReport({routes:[{agent:'copilot',role:'reviewer',installed:true,ready:true}]});
   const calls=[];c.setApi(async p=>{calls.push(p);return new Promise(()=>{});});c.core.runTest('copilot');await flush();c.core.launchAction('copilot','update');await flush();assert.equal(calls.filter(p=>p==='/api/action').length,0);
 });
-await test('the progress toolbar stays visible and confirmation is an accessible in-page dialog',()=>{
+await test('the toolbar links to getting started and updates without covering the anchor target',()=>{
   const html=fs.readFileSync(new URL('../assets/setup-ui/index.html',import.meta.url),'utf8'),css=fs.readFileSync(new URL('../assets/setup-ui/styles.css',import.meta.url),'utf8');
-  assert.match(html,/id="setup-percent-compact"/);assert.match(html,/id="setup-progress-detail"/);assert.match(html,/<dialog[^>]+id="action-confirm"/);assert.match(css,/\.setup-toolbar\s*\{[^}]*position:\s*sticky/);
+  assert.match(html,/id="setup-percent-compact"/);assert.match(html,/id="setup-progress-detail"/);assert.match(html,/<dialog[^>]+id="action-confirm"/);
+  assert.match(html,/href="#setup-walkthrough"/);assert.match(html,/href="#maintenance-title"/);
+  assert.doesNotMatch(css,/\.setup-toolbar\s*\{[^}]*position:\s*(sticky|fixed)/);
 });
 await test('an accepted unobserved update needs explicit reconfirmation',async()=>{
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;let calls=0;c.setApi(async()=>{calls++;return {launched:true};});await c.core.launchAction('codex','update');
@@ -2155,7 +2220,7 @@ await test('a refused reply followed by render failure never claims an accepted 
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.setApi(async()=>({launched:false}));let renders=0;vm.runInContext('this.replaceRender=f=>{render=f;};',c);c.replaceRender(()=>{if(++renders===2)throw Error('synthetic');});const receipt=await c.core.launchAction('codex','update');assert.equal(receipt.status,'launch_failed');assert.doesNotMatch(c.toasts.join('\n'),/Launch request accepted/);assert.match(c.toasts.at(-1),/not launched/);
 });
 await test('an explicit batch consumes processed selections and keeps unrelated ticks',async()=>{
-  const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.core.toggleBatch('codex',true);c.core.toggleBatch('grok',true);c.waitForVersionChange=async()=> '2';c.setApi(async()=>({launched:true}));await c.core.runBatchUpdate(['codex']);same(c.core.selectedBatch(),['grok']);
+  const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.core.toggleBatch('codex',true);c.core.toggleBatch('copilot',true);c.waitForVersionChange=async()=> '2';c.setApi(async()=>({launched:true}));await c.core.runBatchUpdate(['codex']);same(c.core.selectedBatch(),['copilot']);
 });
 await test('accepted reply with render failure has phase-specific recovery copy',async()=>{
   const c=ui();c.init(dashboardSession,dashboardMaintenance());c.window.confirm=()=>true;c.setApi(async()=>({launched:true}));let renders=0;vm.runInContext('this.replaceRender=f=>{render=f;};',c);c.replaceRender(()=>{if(++renders===2)throw Error('synthetic');});const receipt=await c.core.launchAction('codex','update');assert.equal(receipt.status,'launch_requested');assert.match(c.toasts.at(-1),/Launch request accepted/);assert.match(c.toasts.at(-1),/reload/i);
@@ -2195,6 +2260,80 @@ await test('a running setup server keeps serving the frontend from its launch',(
   assert.equal(served,'first');
   vm.runInContext('loadSetupAssets()',c)(response,'app.js','text/javascript');
   assert.equal(served,'second');
+});
+await test('the setup button offers a freshly checked update batch after installing missing CLIs',async()=>{
+  const c=ui({AbortSignal});
+  c.init(dashboardSession,dashboardMaintenance());
+  c.window.confirm=()=>true;
+  const initial={id:0,status:'idle',rows:[],plan:[{agent:'codex',label:'Codex',command:'fixture install'}]};
+  const finished={...initial,id:1,status:'complete',rows:[{agent:'codex',status:'already_installed',version:'1.0.0'}]};
+  const calls=[];
+  c.prepareUpdates=async (force,options)=>{calls.push(['check',force,options.checkOnly]);return true;};
+  c.offerUpdates=async agents=>{calls.push(['preview',Array.from(agents)]);return true;};
+  c.setApi(async (_url,request)=>request.method==='POST'?{...finished,started:true}:finished);
+  vm.runInContext('standardSnapshot='+JSON.stringify(initial)+';loadMaintenance=prepareUpdates;runBatchUpdate=offerUpdates;refresh=async()=>{};',c);
+  await c.node('#install-standard').listeners.click();
+  await flush();
+  same(calls,[['check',true,true],['preview',['codex','copilot']]]);
+  assert.match(c.node('#standard-install-summary').textContent,/1 of 1/);
+});
+await test('a setup confirmation cannot start an install if update preparation started while it was open',async()=>{
+  const c=ui();
+  c.init(dashboardSession,dashboardMaintenance());
+  vm.runInContext("standardSnapshot={id:1,status:'complete',rows:[],plan:[{agent:'codex',label:'Codex',command:'fixture'}]};",c);
+  c.window.confirm=()=>{vm.runInContext('standardUpdateChecking=true',c);return true;};
+  const requests=[];
+  c.setApi(async (path,request)=>{requests.push([path,request.method]);return {id:1,status:'complete',rows:[]};});
+  await c.node('#install-standard').listeners.click();
+  same(requests,[]);
+});
+await test('the guided setup refresh checks versions without invoking automatic updates',async()=>{
+  const events=[];
+  const stubs={updateClock:{setInstalled(){}},triggerClock:(_clock,event)=>events.push(event)};
+  const request={method:'POST',url:'/api/maintenance',socket:{},headers:{host:'127.0.0.1:1',origin:'http://127.0.0.1:1'}};
+  assert.equal((await handler({force:true,check_only:true},true,stubs).serve(request,{})).status,200);
+  assert.deepEqual(events,[]);
+  assert.equal((await handler({force:true},true,stubs).serve(request,{})).status,200);
+  assert.deepEqual(events,['setup.check']);
+});
+await test('the setup panel shows queued CLI updates and verified versions while the real batch controller runs',async()=>{
+  const c=ui({AbortSignal});
+  c.init(dashboardSession,dashboardMaintenance());
+  c.window.confirm=()=>true;
+  c.setApi(async (path,request)=>{
+    if(path==='/api/maintenance'){
+      same(JSON.parse(request.body),{governor:'codex',force:true,check_only:true});
+      return dashboardMaintenance();
+    }
+    if(path==='/api/update-clock')return {};
+    assert.equal(path,'/api/action');
+    return {launched:true};
+  });
+  let releaseVersion;
+  const version=new Promise(resolve=>{releaseVersion=resolve;});
+  c.waitForVersionChange=agent=>agent==='codex'?version:Promise.resolve('1.1.0');
+  vm.runInContext("standardSnapshot={id:1,status:'complete',rows:[]};this.previewUpdates=previewStandardUpdates;",c);
+  const pending=c.previewUpdates();
+  try {
+    await flush();
+    assert.match(c.node('#standard-update-status').textContent,/Watching Codex/);
+    assert.match(c.node('#standard-update-activity').innerHTML,/Copilot.*Queued/);
+  } finally {releaseVersion('1.1.0');await pending;}
+  assert.match(c.node('#standard-update-status').textContent,/2 of 2 version changes confirmed/);
+  assert.match(c.node('#standard-update-activity').innerHTML,/1\.0\.0 → 1\.1\.0/);
+  assert.match(c.node('#standard-update-elapsed').textContent,/Elapsed/);
+});
+await test('cancelling the guided update preview starts no updater and leaves a retry action',async()=>{
+  const c=ui({AbortSignal});
+  c.init(dashboardSession,dashboardMaintenance());
+  c.window.confirm=()=>false;
+  const requests=[];
+  c.setApi(async path=>{requests.push(path);return {};});
+  vm.runInContext("standardSnapshot={id:1,status:'complete',rows:[]};loadMaintenance=async()=>true;this.previewUpdates=previewStandardUpdates;",c);
+  await c.previewUpdates();
+  same(requests,[]);
+  assert.match(c.node('#standard-update-status').textContent,/preview closed/i);
+  assert.equal(c.node('#standard-review-updates').disabled,false);
 });
 await test('a retry can poll while the last installation is refreshing the slower dashboard',async()=>{
   const c=ui({AbortSignal});

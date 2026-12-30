@@ -45,7 +45,7 @@ if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath
 const processScope = createProcessScope();
 processScope.installSignalHandlers();
 
-const MOMM_VERSION = "1.18.3";
+const MOMM_VERSION = "1.18.4";
 const REPORT_SCHEMA = "momm-report/1";
 const VERSIONS_URL = "https://raw.githubusercontent.com/marroccofella/skills/main/versions.json";
 
@@ -362,7 +362,7 @@ const semverOf = (text) => String(text ?? "").match(/\d+\.\d+\.\d+/)?.[0] ?? nul
 // model calls — exactly what binds an overlay entry.
 async function installedSemvers(routes = Object.keys(MODALITY_SUPPORT)) {
   const pairs = await Promise.all(routes.map(async (agent) => {
-    try { const found = await commandVersion(agent === "antigravity" ? antigravityCommand() : agent === "grok" ? grokCommand() : agent); return [agent, semverOf(found?.version)]; }
+    try { const found = await commandVersion(agent); return [agent, semverOf(found?.version)]; }
     catch { return [agent, null]; }
   }));
   return Object.fromEntries(pairs.filter(([, version]) => version));
@@ -2370,8 +2370,11 @@ async function collectArtifact(options) {
   return result.stdout;
 }
 
-async function commandVersion(command) {
-  const result = await runProcess(command, ["--version"], { timeoutMs: 5_000 });
+async function commandVersion(agent, { explicitPreflight = false } = {}) {
+  const command = agent === 'antigravity' ? antigravityCommand() : agent === 'grok' ? grokCommand() : agent;
+  // Let explicit setup checks wait for a Windows cold start; keep review and doctor discovery bounded.
+  const timeoutMs = explicitPreflight && process.platform === 'win32' && agent === 'gemini' ? 20_000 : 5_000;
+  const result = await runProcess(command, ["--version"], { timeoutMs });
   if (result.error?.code === "ENOENT") return { installed: false, version_status: "missing" };
   if (result.error?.code === "MOMM_UNSUPPORTED_LAUNCHER") return { installed: true, status: "unsupported", detail: result.error.message };
   // A conventional "v" prefix (v1.2.3) is part of a healthy banner, never of
@@ -2410,7 +2413,7 @@ function antigravityCatalogAuth(result) {
 // route, so a user sees exactly which reviewers will join and what to run to
 // bring the missing ones online — before any tokens are spent.
 
-async function preflightCheck(reviewers, governor, bumblers = Object.create(null)) {
+async function preflightCheck(reviewers, governor, bumblers = Object.create(null), versionOptions) {
   const knownAdapters = new Set(["codex", "gemini", "claude", "antigravity", "copilot", "grok"]);
   return Promise.all([...new Set(reviewers)].map(async (agent) => {
     if (agent === governor) return { agent, role: "governor", ready: false, note: "self-excluded (governor never reviews its own work)" };
@@ -2418,7 +2421,7 @@ async function preflightCheck(reviewers, governor, bumblers = Object.create(null
     // Only probe adapters we ship: an arbitrary --reviewers name must never
     // become a command execution, even of "<name> --version".
     if (!knownAdapters.has(agent)) return { agent, installed: false, ready: false, auth: "n/a", readiness_status: "route_not_configured", note: "No built-in or saved Bumbler route with this name was found in this process." };
-    const version = await commandVersion(agent === "antigravity" ? antigravityCommand() : agent === "grok" ? grokCommand() : agent);
+    const version = await commandVersion(agent, versionOptions);
     if (version.status === "unsupported") return { agent, installed: true, status: "unsupported", ready: false, auth: "n/a", note: version.detail };
     if (version.installed === false) {
       return { agent, installed: false, ready: false, auth: "n/a", readiness_status: "launcher_not_found", install_hint: INSTALL_HINTS[agent] ?? null, login_hint: LOGIN_HINTS[agent] ?? null, note: "CLI launcher not found by this process" };
@@ -2656,7 +2659,7 @@ function doctorVersions(options) {
 async function doctor(pretty) {
   const commands = {};
   for (const name of ["codex", "gemini", "claude", "antigravity", "copilot", "grok"]) {
-    commands[name] = await commandVersion(name === "antigravity" ? antigravityCommand() : name === "grok" ? grokCommand() : name);
+    commands[name] = await commandVersion(name);
   }
   const forbiddenPresent = Object.keys(process.env).filter((key) => FORBIDDEN_ENV_NAMES.has(key.toUpperCase()) || /(?:^|_)(?:API_?KEY|SECRET_?KEY)(?:_|$)/.test(key.toUpperCase()));
   const codexStatus = commands.codex.installed && !commands.codex.status ? await runProcess("codex", ["login", "status"], { timeoutMs: 5_000 }) : null;
@@ -3609,7 +3612,7 @@ async function main() {
   if (options.versions || options.expectVersion) throw new Error("--versions and --expect belong to --doctor: use --doctor --versions [--expect <version>]");
   if (options.doctor) { await doctor(options.pretty); return; }
   if (options.preflight) {
-    const entries = await preflightCheck(!options.reviewersExplicit && options.bumblers ? [...options.reviewers, ...defaultBumblers(options.bumblers)] : options.reviewers, options.governor, options.bumblers);
+    const entries = await preflightCheck(!options.reviewersExplicit && options.bumblers ? [...options.reviewers, ...defaultBumblers(options.bumblers)] : options.reviewers, options.governor, options.bumblers, { explicitPreflight: true });
     process.stdout.write(`${JSON.stringify({ policy: "oauth-only", model_calls_made: false, routes: entries, caveat: "presence evidence does not prove a live session; a route can still fail closed at dispatch" }, null, options.pretty ? 2 : 0)}\n`);
     if (process.stderr.isTTY) {
       const color = process.env.NO_COLOR ? (_c, t) => t : (c, t) => `${c}${t}${ANSI.reset}`;

@@ -113,9 +113,11 @@ function checked(name,entry){
 function savedFile(env){return path.join(defaultRegistryHome(env),'bumblers.json');}
 function readSaved(env){
  const text=readBumblers(env);if(text===null)return {};
- let saved;try{saved=JSON.parse(text.replace(/^\uFEFF/,''));}catch{throw Error('bumblers.json is not valid JSON');}
- if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('bumblers.json must be an object of named Bumblers');
- return Object.fromEntries(Object.entries(saved).map(([name,entry])=>[name,checked(name,entry)]));
+ try{
+  let saved;try{saved=JSON.parse(text.replace(/^\uFEFF/,''));}catch{throw Error('bumblers.json is not valid JSON');}
+  if(!saved||typeof saved!=='object'||Array.isArray(saved))throw Error('bumblers.json must be an object of named Bumblers');
+  return Object.fromEntries(Object.entries(saved).map(([name,entry])=>[name,checked(name,entry)]));
+ }catch(error){throw Object.assign(error,{code:'BUMBLER_SETTINGS_INVALID'});}
 }
 function unconfirmedBumblerWrite(){return Object.assign(Error('Bumbler settings may have been saved. Refresh and check saved Bumblers before repeating a change.'),{code:'BUMBLER_WRITE_UNCONFIRMED',uncertain_write:true});}
 function listAfterBumblerWrite(env){try{return listBumblers(env);}catch{throw unconfirmedBumblerWrite();}}

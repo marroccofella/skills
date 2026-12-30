@@ -75,7 +75,16 @@ const cases = {
     assert.match(c.node('#maintenance-grid').innerHTML,/Terminal was not launched/);
   },
   async F6() {
-    const c=ui();c.core.toggleBatch('grok',true);c.setApi(async()=>({launched:false}));await c.core.runAllUpdates();same(c.core.selectedBatch(),['grok']);
+    const c=ui();
+    const grok=c.getMaintenance().cli_updates.find(item=>item.agent==='grok');
+    c.core.toggleBatch('grok',true);
+    same(c.core.selectedBatch(),[],'unknown latest does not enter the batch');
+    Object.assign(grok,{latest:'1.1.0',status:'update_available'});
+    for(const item of c.getMaintenance().cli_updates)if(item!==grok)item.status='current';
+    c.core.toggleBatch('grok',true);
+    c.setApi(async()=>({launched:false}));
+    await c.core.runAllUpdates();
+    same(c.core.selectedBatch(),['grok'],'a refused launch preserves an eligible selection');
   },
   async F7() {
     const label='an empty reviewer pool is unavailable rather than 100 percent complete';

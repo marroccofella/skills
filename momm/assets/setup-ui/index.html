@@ -30,7 +30,13 @@
             </select>
           </div>
           <div class="local-pill" id="setup-context"><span></span> Checking this computer and project…</div>
-          <nav class="momm-nav" aria-label="Related pages"><a id="ledger-link" href="/ledger" title="Your private review ledger, built from this workspace's telemetry">Private ledger</a></nav>
+          <nav class="momm-nav" aria-label="MOMM links">
+            <a id="ledger-link" href="/ledger" title="Your private review ledger, built from this workspace's telemetry">Private ledger</a>
+            <a href="https://github.com/marroccofella/skills/releases/latest" target="_blank" rel="noopener noreferrer">Public download</a>
+            <a href="https://github.com/marroccofella/skills" target="_blank" rel="noopener noreferrer">GitHub repo</a>
+            <a href="https://marroccofella.github.io/skills/momm/" target="_blank" rel="noopener noreferrer">MOMM website</a>
+            <a href="https://42.uk/" target="_blank" rel="noopener noreferrer">42.uk</a>
+          </nav>
           <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle light or dark theme" aria-pressed="false" title="Light or dark: follows your system until you choose"><span class="orbit" aria-hidden="true"></span> <span id="theme-label">Theme</span></button>
         </div>
       </header>
@@ -38,16 +44,28 @@
       <div id="stale-notice" class="stale-notice-region" role="status" aria-live="polite" aria-atomic="true"></div>
       <aside class="setup-toolbar" aria-label="Setup progress and CLI updates">
         <div><strong id="setup-percent-compact">—</strong> <span>CLI reviewers verified</span><small id="setup-progress-detail" aria-live="polite">Checking reviewer readiness…</small></div>
-        <div class="toolbar-actions"><button id="install-standard" type="button" class="button primary" disabled>Install everything</button><a class="button secondary" href="#bumblers-panel">Check a Bumbler</a><a id="walkthrough-open" class="button secondary" href="#setup-walkthrough">Setup walkthrough</a></div>
+        <div class="toolbar-actions"><button id="install-standard" type="button" class="button primary" disabled>Set up &amp; update CLIs</button><a id="walkthrough-open" class="button secondary" href="#setup-walkthrough">Getting started</a><a class="button secondary" href="#maintenance-title">CLI updates &amp; MOMM upgrade</a><a class="button secondary" href="#bumblers-panel">Check a Bumbler</a></div>
         <p id="operation-status" role="status" aria-live="polite">No operation running.</p>
       </aside>
 
       <main id="top">
-        <div class="control-panel" id="standard-install-result" hidden><p id="standard-install-summary" role="status"></p><ul id="standard-install-rows"></ul></div>
+        <section class="control-panel" id="standard-install-result" aria-labelledby="standard-install-title" hidden>
+          <h2 id="standard-install-title">CLI setup and updates</h2>
+          <p id="standard-install-summary" role="status"></p>
+          <ul id="standard-install-rows"></ul>
+          <p id="standard-update-status" role="status"></p>
+          <small id="standard-update-elapsed"></small>
+          <ol id="standard-update-activity"></ol>
+          <div class="toolbar-actions">
+            <button id="standard-review-updates" class="button secondary" type="button" hidden>Check and preview CLI updates</button>
+            <button id="standard-native-update" class="button secondary" type="button" hidden>Run Antigravity updater…</button>
+            <a class="button secondary" href="#maintenance-title">All CLI versions</a>
+          </div>
+        </section>
         <section class="hero">
           <div>
             <h1>Set up your reviewers</h1>
-            <p class="lede">Choose Install everything to set up the five standard reviewer programs. Then sign in to the providers you use and verify their connections.</p>
+            <p class="lede">Install the missing reviewer programs, sign in to the providers you want to use, then verify those connections with a sample review.</p>
           </div>
           <aside class="trust-card" aria-label="Privacy promises">
             <p class="trust-title">Setup safety</p>
@@ -76,9 +94,9 @@
         </section>
 
         <details id="setup-walkthrough" class="diagnostics setup-walkthrough">
-          <summary><span>Setup walkthrough</span><span class="health-count">Detect → connect → verify</span></summary>
+          <summary><span>Getting started</span><span class="health-count">Detect → connect → verify</span></summary>
           <ol>
-            <li>Choose <strong>Install everything</strong> to get the reviewer programs.</li>
+            <li>Choose <strong>Set up &amp; update CLIs</strong> to install missing standard programs. Setup then checks installed versions and previews available updates.</li>
             <li>On the reviewer you want, choose <strong>Sign in</strong> and follow the provider’s prompts.</li>
             <li>Come back and choose <strong>Verify connection</strong>. This sends a small sample review and may use quota.</li>
           </ol>
@@ -163,7 +181,7 @@
           <div class="maintenance-head">
             <div>
               <p class="step-label">Stay healthy</p>
-              <h2 id="maintenance-title">CLI versions, skills & diagnostics</h2>
+              <h2 id="maintenance-title">CLI updates, MOMM upgrade &amp; diagnostics</h2>
               <p id="maintenance-summary" class="summary" aria-live="polite">Preparing a read-only maintenance check…</p>
             </div>
             <button id="maintenance-refresh" class="button secondary" type="button">Check everything</button>

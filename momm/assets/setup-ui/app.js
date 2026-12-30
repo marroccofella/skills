@@ -217,7 +217,7 @@ async function confirmSetupAction(message, installCommands = null) {
 function renderOperation() {
   const testing = [...runningTests.keys()];
   const batchText = batchProgress ? `${batchProgress.phase} ${batchProgress.confirmed} of ${batchProgress.total} version changes confirmed.` : '';
-  const text = standardSnapshot?.status === "running" ? "Setting up your reviewer programs…" : batchRunning ? batchText
+  const text = standardSnapshot?.status === "running" ? standardProgressText(standardSnapshot) : batchRunning ? batchText
     : quickSetupRunning ? quickProgress ? `Connection checks: ${quickProgress.completed} of ${quickProgress.total} finished. ${quickProgress.current || ''}` : 'Quick Setup: checking discovery and CLI compatibility.'
     : testing.length ? `Verifying ${testing.length} reviewer connection${testing.length===1?'':'s'}: ${testing.map(providerLabel).join(', ')}. Waiting for a final synthetic check result.`
     : refreshing ? 'Checking reviewer discovery. No model call.' : 'No operation running.';
@@ -226,13 +226,19 @@ function renderOperation() {
   const batchNode = document.querySelector('#batch-progress');
   if (batchNode && batchNode.textContent !== batchText) batchNode.textContent = batchText;
   const activity = document.querySelector('#batch-activity');
-  if (activity && batchProgress) {
-    const html = batchProgress.rows.map(row => '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> ' + escapeHtml(row.detail) + '</li>').join('');
-    if (activity.innerHTML !== html) activity.innerHTML = html;
-  }
+  const activityHtml = batchProgress?.rows?.map(row => '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> ' + escapeHtml(row.detail) + '</li>').join('') ?? '';
+  if (activity && activityHtml !== undefined && activity.innerHTML !== activityHtml) activity.innerHTML = activityHtml;
   const elapsed = document.querySelector('#batch-elapsed');
-  if (elapsed && batchProgress) elapsed.textContent = 'Elapsed ' + Math.floor(((batchProgress.finished || Date.now()) - batchProgress.started) / 1000) + 's';
-
+  const elapsedText = batchProgress ? 'Elapsed ' + Math.floor(((batchProgress.finished || Date.now()) - batchProgress.started) / 1000) + 's' : '';
+  if (elapsed && batchProgress) elapsed.textContent = elapsedText;
+  if (batchProgress && batchProgress === standardBatchProgress) {
+    const status = document.querySelector('#standard-update-status');
+    const rows = document.querySelector('#standard-update-activity');
+    const guidedElapsed = document.querySelector('#standard-update-elapsed');
+    if (status && status.textContent !== batchText) status.textContent = batchText;
+    if (guidedElapsed && guidedElapsed.textContent !== elapsedText) guidedElapsed.textContent = elapsedText;
+    if (rows && rows.innerHTML !== activityHtml) rows.innerHTML = activityHtml;
+  }
 }
 
 // The server is long-running: after an update it still serves the code it started
@@ -550,16 +556,17 @@ function cliRow(item) {
   const provider = session.providers[item.agent];
   const controller = item.agent === governorSelect.value ? ' · Controller (not a reviewer)' : '';
   const attempt = updateAttempts.get(item.agent);
-  const action = item.installed === false ? 'install' : item.installed === true && item.update_command ? 'update' : null;
-  const label = action === 'install' ? 'Install…' : item.agent === 'antigravity' ? 'Check / update…' : 'Update…';
-  // Only rows with a verified command can join a batch; package-manager-owned
-  // and missing installations get no checkbox, exactly as they get no Update button.
+  const nativeManual = item.agent === 'antigravity';
+  const canUpdateIndividually = item.installed === true && Boolean(item.update_command)
+    && (nativeManual || ['update_available','unknown'].includes(item.status));
+  const action = item.installed === false ? 'install' : canUpdateIndividually ? 'update' : null;
+  const label = action === 'install' ? 'Install…' : nativeManual ? 'Run native updater…' : item.status === 'unknown' ? 'Run updater…' : 'Update…';
   const batchable = isBatchable(item);
   return `<tr><td class="batch-cell">${batchable ? `<input type="checkbox" data-batch="${item.agent}" aria-label="Select ${escapeHtml(provider.label)} for batch update" ${batchSelected.has(item.agent) ? 'checked' : ''} ${batchRunning ? 'disabled' : ''}>` : ''}</td><th scope="row">${escapeHtml(provider.label)}<small>${escapeHtml(controller || 'Reviewer CLI')}</small></th>
     <td>${escapeHtml(item.current || (item.installed === false ? 'Not detected' : 'Version unknown'))}<small>${escapeHtml(item.installation?.kind || 'unknown')} install</small></td>
     <td>${escapeHtml(item.latest || 'Unavailable')}<small>${escapeHtml(item.source)}</small></td>
     <td>${miniStatus(item.status)}${attempt ? `<small role="status">${escapeHtml(attempt.message)}${attempt.observed === false ? ' This earlier update is excluded from Update all until version evidence changes. Check the terminal; retry only with explicit confirmation through the individual action.' : ''}</small>` : ''}</td>
-    <td>${action ? `<button class="mini-button" data-maint-provider="${item.agent}" data-maint-action="${action}" ${batchRunning || actionReceipts.get(item.agent)?.status === 'launching' ? 'disabled' : ''}>${label}</button>` : `<a href="${escapeHtml(provider.docs)}" target="_blank" rel="noreferrer">Update guide ↗</a>`}${receiptHtml(item.agent, routeState(report?.routes?.find(route=>route.agent===item.agent) || {agent:item.agent}))}</td></tr>`;
+    <td>${action ? `<button class="mini-button" data-maint-provider="${item.agent}" data-maint-action="${action}" ${batchRunning || actionReceipts.get(item.agent)?.status === 'launching' ? 'disabled' : ''}>${label}</button>` : item.status === 'current' ? '—' : `<a href="${escapeHtml(provider.docs)}" target="_blank" rel="noreferrer">Update guide ↗</a>`}${['install','update'].includes(actionReceipts.get(item.agent)?.action) ? receiptHtml(item.agent, routeState(report?.routes?.find(route=>route.agent===item.agent) || {agent:item.agent})) : ''}</td></tr>`;
 }
 
 function renderMaintenance() {
@@ -609,11 +616,11 @@ function renderMaintenance() {
       <ol id="batch-activity" aria-label="CLI update activity"></ol>
       <p id="batch-availability" class="environment-note"></p>
       <div class="cli-table-scroll"><table class="momm-table cli-table"><thead><tr><th><span class="sr-only">Select for batch update</span></th><th>Provider</th><th>Installed</th><th>Latest checked</th><th>Status</th><th>Action</th></tr></thead><tbody>${maintenance.cli_updates.map(cliRow).join('')}</tbody></table></div>
-      <p class="environment-note">Checks never install updates. Update all available CLIs includes only known updates with verified commands; unknown, missing and package-manager-owned installations stay separate. Every command is shown before your confirmation. Updates run one after another with a version re-check between; the batch stops if a launch or version change is unconfirmed. Installation versions do not prove account access or a successful review.</p>
+      <p class="environment-note">Check everything reads the CLI versions and compares them with the listed sources. Batch updates require a detected version, a confirmed newer release and a supported updater. Preview the commands before starting a batch. The batch pauses if it cannot confirm a launch or version change. Verify your reviewer connections separately after updating.</p>
     </article>
     <article id="update-clock-card" class="health-card wide"></article>
     <article class="health-card wide">
-      <div class="health-card-head"><div><h3>Skills</h3><span class="health-count">Grouped by action needed</span></div><div class="skill-actions">${skillActions}</div></div>
+      <div class="health-card-head"><div><h3>MOMM upgrade &amp; skills</h3></div><div class="skill-actions">${skillActions}</div></div>
       <div class="skill-groups">
         ${skillGroup("Update available", skillUpdates, "No published updates")}
         ${skillGroup("Modified locally", modifiedSkills, repoDirty ? "Repository changes detected — use Review diff" : "No local changes")}
@@ -625,7 +632,7 @@ function renderMaintenance() {
       <p>${updateReady ? 'Ready to attempt verification — no release has been verified by this check.' : 'Action needed before an update preview. Your current installation has not been changed.'}</p>
       <p>Installation route: ${escapeHtml(bootstrap?.installation?.route || 'inspection_required')}. GitHub’s bad_cert / Unverified label is not a gitsign verification result.</p>
       ${(bootstrap?.tools || []).map(tool => `<p><strong>${escapeHtml(tool.name)}</strong>: ${escapeHtml(tool.status)}${tool.next_step ? ` — ${escapeHtml(tool.next_step)}` : ''}</p>`).join('')}
-      <a href="https://marroccofella.github.io/skills/momm/releases/bootstrap.html" target="_blank" rel="noopener noreferrer">New installation / legacy upgrade / verification help →</a>
+      <a href="https://marroccofella.github.io/skills/momm/releases/bootstrap.html" target="_blank" rel="noopener noreferrer">${bootstrap?.status === 'prerequisites_missing' ? 'Set up the signature verifier or other missing tools' : 'New installation and upgrade guide'} ↗</a>
     </article>
     <details class="diagnostics" ${runtimeIssues || environmentWarnings.length ? "open" : ""}>
       <summary><span>System & diagnostic info</span><span class="health-count">${runtimeIssues || environmentWarnings.length ? `${runtimeIssues + environmentWarnings.length} item${runtimeIssues + environmentWarnings.length === 1 ? "" : "s"} need attention` : "Healthy · expand for details"}</span></summary>
@@ -639,12 +646,13 @@ function renderMaintenance() {
   renderOperation();
 }
 
-async function loadMaintenance(force = false) {
+async function loadMaintenance(force = false, { checkOnly = false } = {}) {
   maintenanceRefreshButton.disabled = true;
   maintenanceSummary.textContent = "Checking published skills, reviewer CLIs, models, runtimes, and environment names…";
   const asked = ++staleNoticeAsked;
   try {
-    const fresh = await api("/api/maintenance", { method: "POST", body: JSON.stringify({ governor: governorSelect.value, force }) });
+    const fresh = await api("/api/maintenance", { method: "POST", body: JSON.stringify({ governor: governorSelect.value, force, ...(checkOnly ? {check_only:true} : {}) }),
+      ...(checkOnly ? {signal:AbortSignal.timeout(90_000)} : {}) });
     // Refuse incomplete server responses before touching the last good display
     // or invalidating live checks. Presence evidence never clears failed checks.
     const records = value => Array.isArray(value) && value.every(item => item && typeof item === 'object' && !Array.isArray(item));
@@ -678,10 +686,12 @@ async function loadMaintenance(force = false) {
     render();
     renderStaleNotice(fresh.setup_center, asked); // this is the refresh that follows an applied update
     loadUpdateClock(); // the server fed installed versions to the clock; Check everything also triggered setup.check
+    return true;
   } catch (error) {
     staleNoticeAfterFailure(error, asked);
     maintenanceSummary.textContent = "The maintenance check could not finish. Your reviewer setup is unaffected.";
     showToast(error.message);
+    return false;
   } finally { maintenanceRefreshButton.disabled = false; }
 }
 
@@ -1292,15 +1302,14 @@ async function timerAction(action) {
 
 // --- Batch CLI update (1.16 E6) -----------------------------------------------------------
 // Same server path and same exact-command confirmation as the single buttons,
-// run one after another with a version re-check between them. Rows without a
-// verified command (package-manager owned, not installed) offer no checkbox and
-// are refused by the server if they arrive anyway.
+// Batch selection is a UI rule. The server checks each individual provider,
+// action and exact command. Native updates remain available separately.
 function isBatchable(item) {
-  return Boolean(item && item.installed && item.update_command);
+  return Boolean(item?.installed === true && item.status === 'update_available' && item.current && item.latest && item.update_command && item.agent !== 'antigravity');
 }
 
-// Drop ticks for rows that are no longer batchable (uninstalled, or now owned
-// by a package manager) so a stale selection never reaches the confirm dialog.
+// Drop ticks when a refreshed row no longer has both versions and a confirmed,
+// supported update eligible for batch execution.
 function pruneBatchSelection() {
   for (const agent of [...batchSelected]) {
     if (!isBatchable(maintenance?.cli_updates?.find?.((item) => item.agent === agent))) batchSelected.delete(agent);
@@ -1338,7 +1347,7 @@ function updateBatchButton() {
 }
 
 function availableUpdates() {
-  return (maintenance?.cli_updates || []).filter(item=>item.status==='update_available' && isBatchable(item)
+  return (maintenance?.cli_updates || []).filter(item=>isBatchable(item)
     && !runningTests.has(item.agent)
     && !['launching','launch_unconfirmed'].includes(actionReceipts.get(item.agent)?.status)
     && !(actionReceipts.get(item.agent)?.status==='launch_requested' && actionReceipts.get(item.agent)?.action==='update' && updateAttempts.get(item.agent)?.observed!==true)
@@ -1359,7 +1368,9 @@ async function waitForVersionChange(provider, before, row) {
     row.detail = 'Checking the installed version (check ' + number + ')…';
     renderOperation();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(20000, deadline - Date.now()));
+    // Leave room for the server's 30-second Windows Gemini check to return.
+    const versionCheckBudget = session.platform === 'win32' && provider === 'gemini' ? 35_000 : 20_000;
+    const timer = setTimeout(() => controller.abort(), Math.min(versionCheckBudget, deadline - Date.now()));
     try {
       const result = await api('/api/cli-version?provider=' + encodeURIComponent(provider), {signal:controller.signal});
       if (result.provider !== provider || !result.version) {
@@ -1378,19 +1389,22 @@ async function waitForVersionChange(provider, before, row) {
   return null;
 }
 
-async function runBatchUpdate(agents = null) {
-  if (standardPending || standardSnapshot?.status === "running") { showToast("Wait for reviewer installation to finish."); return; }
-  if (batchRunning || !maintenance) return;
+async function runBatchUpdate(agents = null, { guided = false } = {}) {
+  if (standardPending || standardSnapshot?.status === "running") { showToast("Wait for reviewer installation to finish."); return 'busy'; }
+  if (batchRunning) return 'busy';
+  if (!maintenance) return 'empty';
   const selected = (agents || selectedBatch()).map((agent) => maintenance.cli_updates.find((item) => item.agent === agent)).filter(Boolean);
-  const runnable = selected.filter((item) => item.installed && item.update_command).map(item=>({...item}));
-  const refused = selected.filter((item) => !(item.installed && item.update_command));
-  if (!runnable.length) { showToast("No selected CLI has a verified update command. Package-manager installs update through their manager."); return; }
+  const runnable = selected.filter(isBatchable).map(item=>({...item}));
+  const refused = selected.filter(item=>!isBatchable(item));
+  if (!runnable.length) { showToast("No selected CLI has a confirmed update available for batch installation. Check the CLI versions and update guides."); return 'empty'; }
   const list = runnable.map((item) => `${providerLabel(item.agent)}: ${item.update_command}`).join("\n");
-  if (!await confirmSetupAction(`Open a visible terminal for each of these ${runnable.length} update command${runnable.length === 1 ? "" : "s"}, one after another, re-checking the detected version after each?\n\n${list}${refused.length ? `\n\nSkipped (no verified command): ${refused.map((item) => providerLabel(item.agent)).join(", ")}` : ""}`)) return;
-  if (batchRunning) return;
+  if (confirmationPending) return 'busy';
+  if (!await confirmSetupAction(`Open a visible terminal for each of these ${runnable.length} update command${runnable.length === 1 ? "" : "s"}, one after another, re-checking the detected version after each?\n\n${list}${refused.length ? `\n\nSkipped (no confirmed batch update): ${refused.map((item) => providerLabel(item.agent)).join(", ")}` : ""}`)) return 'cancelled';
+  if (batchRunning || standardPending || standardSnapshot?.status === 'running') return 'busy';
   batchRunning = true;
   batchProgress = {total:runnable.length, processed:0, confirmed:0, started:Date.now(), phase:'Starting confirmed commands.',
     rows:runnable.map(item=>({agent:item.agent,detail:'Queued'}))};
+  if (guided) standardBatchProgress = batchProgress;
   const ticker = setInterval(renderOperation, 1000);
   updateBatchButton();
   renderOperation();
@@ -1450,6 +1464,7 @@ async function runBatchUpdate(agents = null) {
     renderMaintenance(); render();
   }
   showToast(`Batch action results. ${outcomes.join(" · ")}`);
+  return 'ran';
 }
 
 // --- Modalities panel (1.16 E7) ----------------------------------------------------------
@@ -1643,7 +1658,12 @@ let standardReadFailures = 0;
 let standardReading = false;
 let standardUnavailable = false;
 let unconfirmedInstallId = null;
+let standardUpdateJob = null;
+let standardUpdateChecking = false;
+let standardBatchProgress = null;
 const standardButton = document.querySelector('#install-standard');
+const standardUpdateButton = document.querySelector('#standard-review-updates');
+const standardNativeButton = document.querySelector('#standard-native-update');
 const standardLabels = {
   queued:'Waiting', checking_or_installing:'Checking and installing if missing…',
   already_installed:'Already installed', installed_verified:'Installed and checked',
@@ -1656,6 +1676,67 @@ const standardLabels = {
   version_unverified:'Version unconfirmed. Check again from the provider card.',
   discovery_inconclusive:'Could not check this program. Retry discovery on its card.'
 };
+const standardPhaseLabels = {checking:'Checking the installed version',installing:'Installing from the provider',verifying:'Verifying the installed version'};
+const standardReady = row => ['already_installed','installed_verified'].includes(row.status);
+function standardProgressText(state) {
+  const rows = Array.isArray(state?.rows) ? state.rows : [];
+  const ready = rows.filter(standardReady).length;
+  const active = rows.find(row=>row.status==='checking_or_installing');
+  const phase = active ? ' ' + providerLabel(active.agent) + ' · ' + (Object.hasOwn(standardPhaseLabels,active.phase) ? standardPhaseLabels[active.phase] : 'Checking or installing') + '…' : '';
+  return ready + ' of ' + rows.length + ' reviewer programs ready.' + phase;
+}
+async function previewStandardUpdates() {
+  if (standardSnapshot?.status!=='complete' || standardUpdateChecking || standardPending || batchRunning) return;
+  standardUpdateChecking = true;
+  standardBatchProgress = null;
+  const status = document.querySelector('#standard-update-status');
+  if (standardNativeButton) standardNativeButton.hidden = true;
+  document.querySelector('#standard-update-activity').innerHTML = '';
+  document.querySelector('#standard-update-elapsed').textContent = '';
+  status.textContent = 'Checking installed versions and published CLI updates…';
+  renderStandardInstall();
+  try {
+    if (!await loadMaintenance(true,{checkOnly:true})) {
+      status.textContent = 'Updates could not be checked. Choose Check and preview CLI updates to retry.';
+      return;
+    }
+    const agents = availableUpdates().map(item=>item.agent);
+    const native = maintenance.cli_updates.find(item=>item.agent==='antigravity' && item.installed && item.update_command);
+    if (standardNativeButton) standardNativeButton.hidden = !native;
+    if (!agents.length) {
+      status.textContent = native ? 'No confirmed batch updates. Use the Antigravity updater below if you want it to check for and install an update.' : 'No confirmed CLI updates are available for a batch. See All CLI versions for individual options.';
+      return;
+    }
+    status.textContent = agents.length + ' confirmed CLI update' + (agents.length===1?'':'s') + ' ready to preview.';
+    const outcome = await runBatchUpdate(agents,{guided:true});
+    if (outcome === 'cancelled') status.textContent = 'Update preview closed. Choose Check and preview CLI updates to reopen it.';
+    if (outcome === 'busy') status.textContent = 'Another setup action is active. Check and preview CLI updates again after it finishes.';
+    if (outcome === 'empty') status.textContent = 'No confirmed batch updates remain. Check all CLI versions to see current options.';
+  } finally {
+    standardUpdateChecking = false;
+    renderStandardInstall();
+  }
+}
+function offerStandardUpdates() {
+  if (!standardPending && standardUpdateJob === standardSnapshot?.id && standardSnapshot.status !== 'running') {
+    standardUpdateJob = null;
+    if (standardSnapshot.status === 'complete') void previewStandardUpdates();
+  }
+}
+standardUpdateButton?.addEventListener('click', previewStandardUpdates);
+standardNativeButton?.addEventListener('click', async () => {
+  const status = document.querySelector('#standard-update-status');
+  const receipt = await launchAction('antigravity','update');
+  if (!receipt) return;
+  standardBatchProgress = null;
+  document.querySelector('#standard-update-activity').innerHTML = '';
+  document.querySelector('#standard-update-elapsed').textContent = '';
+  if (receipt?.status === 'launch_requested') {
+    status.textContent = 'Antigravity updater opened. Follow its terminal, then check all CLI versions.';
+  } else {
+    status.textContent = ACTION_REASONS[receipt.reason] || ACTION_LABELS[receipt.status] || 'Check the Antigravity provider card before retrying.';
+  }
+});
 function standardRowDetail(row) {
   const hints = {
     timeout:'The installer timed out. Check for a running installer before retrying.',
@@ -1678,23 +1759,30 @@ function renderStandardInstall(message) {
     standardButton.disabled = true;
     standardButton.textContent = 'Bulk installation unavailable';
     document.querySelector('#standard-install-result').hidden = false;
-    document.querySelector('#standard-install-summary').textContent = 'This Setup Center server does not support Install everything. Open the latest Setup Center from your MOMM launcher, or use Install CLI on an individual provider card here.';
+    document.querySelector('#standard-install-summary').textContent = 'This Setup Center server cannot install missing CLIs together. Open the latest Setup Center or use Install CLI on an individual provider card here.';
     document.querySelector('#standard-install-rows').textContent = '';
     return;
   }
-  standardButton.disabled = standardPending || batchRunning || (!standardNeedsCheck && (!state || running));
-  standardButton.textContent = standardNeedsCheck ? 'Check installation' : running ? 'Installing reviewers…' : state?.status === 'needs_attention' && state.selective_retry ? 'Retry unfinished reviewers' : 'Install everything';
+  standardButton.disabled = standardPending || standardUpdateChecking || batchRunning || (!standardNeedsCheck && (!state || running));
+  standardButton.textContent = standardNeedsCheck ? 'Check installation' : running ? 'Installing reviewers…' : state?.status === 'needs_attention' && state.selective_retry ? 'Retry unfinished reviewers' : 'Set up & update CLIs';
+  if (standardUpdateButton) {
+    standardUpdateButton.hidden = state?.status !== 'complete';
+    standardUpdateButton.disabled = standardPending || standardUpdateChecking || batchRunning;
+  }
+  if (standardNativeButton) standardNativeButton.disabled = standardPending || standardUpdateChecking || batchRunning;
   const panel = document.querySelector('#standard-install-result');
   panel.hidden = !message && (!state || state.status === 'idle');
   if (panel.hidden) return;
   const rows = state?.rows || [];
-  const verified = rows.filter(row => ['already_installed','installed_verified'].includes(row.status)).length;
-  document.querySelector('#standard-install-summary').textContent = message || (running
-    ? verified + ' of ' + rows.length + ' reviewer programs ready.'
-    : state?.status === 'complete' ? 'All five programs are installed. Sign in on the provider cards, then choose Verify detected sessions.'
+  const verified = rows.filter(standardReady).length;
+  const summaryNode = document.querySelector('#standard-install-summary');
+  const summary = message || (running
+    ? standardProgressText(state)
+    : state?.status === 'complete' ? verified + ' of ' + rows.length + ' standard programs ready. Review CLI updates, then verify reviewer connections.'
     : verified + ' of ' + rows.length + ' standard programs installed and version-checked. See each unfinished program below.');
+  if (summaryNode.textContent !== summary) summaryNode.textContent = summary;
   document.querySelector('#standard-install-rows').innerHTML = rows.map(row =>
-    '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> · ' + escapeHtml(standardLabels[row.status] || 'Check status') + (row.version ? ' · ' + escapeHtml(row.version) : '') + ' ' + escapeHtml(standardRowDetail(row)) + '</li>').join('');
+    '<li><strong>' + escapeHtml(providerLabel(row.agent)) + '</strong> · ' + escapeHtml((row.status==='checking_or_installing' && standardPhaseLabels[row.phase]) || standardLabels[row.status] || 'Check status') + (row.version ? ' · ' + escapeHtml(row.version) : '') + ' ' + escapeHtml(standardRowDetail(row)) + '</li>').join('');
 }
 function missingStandardInstall(error) {
   if (![404, 405, 410].includes(error?.status)) return false;
@@ -1734,24 +1822,32 @@ async function syncStandardInstall() {
     } else {
       renderStandardInstall('Could not read installation progress. Choose Check installation or reopen Setup Center.');
     }
-  } finally { standardReading = false; }
+  } finally { standardReading = false; offerStandardUpdates(); }
 }
 standardButton?.addEventListener('click', async () => {
   if (standardUnavailable) return;
   if (standardNeedsCheck) return syncStandardInstall();
-  if (standardPending || batchRunning || !standardSnapshot || standardSnapshot.status === 'running') return;
+  if (standardPending || standardUpdateChecking || batchRunning || !standardSnapshot || standardSnapshot.status === 'running') return;
   const {id,rows} = standardSnapshot;
   const retry = standardSnapshot.status === 'needs_attention' && standardSnapshot.selective_retry === true;
   const plan = retry ? standardSnapshot.plan.filter(item => rows.some(row => row.agent === item.agent &&
     !['installed_verified','already_installed'].includes(row.status))) : standardSnapshot.plan;
   const labels = plan.map(item => item.label).join(', ');
   const commands = plan.map(item => item.label + ': ' + item.command).join('\n');
-  if (!await confirmSetupAction((retry ? 'Retry ' : 'Set up ') + labels + '? MOMM installs only missing programs and checks each version. Sign-in comes afterward.', commands)) return;
-  if (standardPending || batchRunning || standardSnapshot.id !== id) return;
+  if (!await confirmSetupAction((retry ? 'Retry ' : 'Set up ') + labels + '? When the standard programs are ready, MOMM checks detected CLIs for updates. You can review and confirm the update commands before they run.', commands)) return;
+  if (standardPending || standardUpdateChecking || batchRunning || standardSnapshot?.id !== id) return;
   unconfirmedInstallId = null;
+  standardBatchProgress = null;
+  if (standardNativeButton) standardNativeButton.hidden = true;
+  document.querySelector('#standard-update-status').textContent = '';
+  document.querySelector('#standard-update-activity').innerHTML = '';
+  document.querySelector('#standard-update-elapsed').textContent = '';
   standardPending = true; renderStandardInstall('Starting reviewer setup…');
+  document.querySelector('#standard-install-result').scrollIntoView?.({block:'nearest'});
   try {
     standardSnapshot = await api('/api/install-standard',{method:'POST',signal:AbortSignal.timeout(10000),body:JSON.stringify({previous_id:id,retry_failed:retry,commands:plan.map(item=>item.command)})});
+    if (standardSnapshot.started === true) standardUpdateJob = standardSnapshot.id;
+    else if (standardSnapshot.status !== 'running') unconfirmedInstallId = standardSnapshot.id;
     await syncStandardInstall();
   } catch (error) {
     if (missingStandardInstall(error)) return;
@@ -1763,6 +1859,7 @@ standardButton?.addEventListener('click', async () => {
     standardPending = false;
     if (standardUnavailable || (!standardNeedsCheck && unconfirmedInstallId === null)) renderStandardInstall();
     else standardButton.disabled = false;
+    offerStandardUpdates();
   }
 });
 

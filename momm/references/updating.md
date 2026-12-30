@@ -8,6 +8,18 @@ First-time users must separately inspect/trust this standalone tool; it cannot
 authenticate itself. GitHub's `bad_cert` / Unverified badge is not a gitsign result.
 Never suppress an actual gitsign identity, transparency or package-hash failure.
 
+## Choose your update
+
+Use [the public releases page](https://github.com/marroccofella/skills/releases/latest) to identify the newest published version. Open your installed Setup Center, choose **CLI updates & MOMM upgrade**, then choose **Check everything** and **Preview MOMM update** when offered. The preview verifies the release and shows any protocol changes before you apply it. Follow the bootstrap guide if the preview lists a missing verifier or an older install route. Use the separate CLI table to update provider software.
+
+When 1.18.4 is signed and published, an intact 1.18.2 or 1.18.3 installation can preview it from its existing checkout:
+
+```text
+node momm/scripts/update.mjs --version 1.18.4 --dry-run
+```
+
+Check the preview and use the apply commands below. For 1.18.1, use the verified, separate updater procedure below with a published 1.18.3 or newer updater and the intended target version. Keep your private ledger and reviewer settings in place during the upgrade.
+
 MOMM 1.15.0's updater has a verified staging-discovery defect with gitsign 0.17.1.
 It fails closed before installation. Bootstrap with a separately signature/hash-
 verified 1.15.1-or-newer clone and invoke its updater with `--repo <existing-clone>`;
