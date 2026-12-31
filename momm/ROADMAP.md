@@ -196,12 +196,12 @@ again at release. This is candidate frame custody only: no OAuth transport,
 issuer registration, native activation, backend release observer or reviewer-pool
 eligibility is inferred. The issued-key shadow worker remains separate and disabled.
 
-**Release metadata:** The dispatcher and `versions.json` (`momm`) name the
-candidate under test. Today they say **1.18.4**. See the
+**Release metadata:** The dispatcher and `versions.json` identify the checkout version. Today they say **1.18.4**.
+Stable is **1.18.4**, signed tag `momm-1.18.4`. See the
 [setup and download notes](references/release-1.18.4.md).
-Stable is **1.18.3**, signed tag `momm-1.18.3`.
-The exact publication commit passed [main CI](https://github.com/marroccofella/skills/actions/runs/52123459899)
-and the [signed release workflow](https://github.com/marroccofella/skills/actions/runs/52131293544).
+The [publication commit](https://github.com/marroccofella/skills/commit/1ae1bd9d1a6a059b66a7cab32ee37b75272f3541)
+passed [main CI](https://github.com/marroccofella/skills/actions/runs/52644290534)
+and the [signed release workflow](https://github.com/marroccofella/skills/actions/runs/52858696608).
 1.17.4 was folded into 1.18.0 and has no tag of its own. Nothing else
 in this file gets to say "current". Website notes live in
 [references/site-changelog.md](references/site-changelog.md).
