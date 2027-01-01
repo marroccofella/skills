@@ -1,3 +1,4 @@
+import {filmLink} from './momm-film-link.mjs';
 // Public pages only. No private ledger, machine inventory or provider output.
 import {runtimeLabel} from './momm-site-videos.mjs';
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,7 +14,7 @@ export function mediaBody(tour, films, version) {
     seen.add(f.video_sha256); ids.add(f.id); return true;
   });
   const categories = [['overview','Start here','The full introduction'], ['setup','Get connected','A focused setup walkthrough'], ['trailer','The short version','A brief introduction; overlaps with the full film']];
-  return `<section class="page-hero"><p class="eyebrow">WATCH · LEARN · CHECK</p><h1>The MOMM media gallery.</h1><p class="lead">Choose the explanation you need. These are different edits, not extra reviews or independent evidence.</p><p>Current checkout release: ${esc(version)}. Recording versions below stay attached to their original films. Read the <a href="releases/index.html">release notes</a> for changes since recording.</p></section><div class="doc-body wide">${categories.map(([id,heading,description]) => {
+  return `<section class="page-hero"><p class="eyebrow">WATCH · LEARN · CHECK</p><h1>The MOMM media gallery.</h1><p class="lead">Choose the explanation you need. These are different edits, not extra reviews or independent evidence.</p><p>Current checkout release: ${esc(version)}. Recording versions below stay attached to their original films. Read the <a href="releases/index.html">release notes</a> for changes since recording.</p></section><div class="doc-body wide">${filmLink}${categories.map(([id,heading,description]) => {
     const f=items.find(item=>item.id===id); if(!f)return '';
     const folder=id==='overview'?'tour':`films/${id}`;
     return `<section aria-labelledby="media-${id}"><h2 id="media-${id}">${heading}</h2><div class="cinema-feature"><a class="chapter-frame" href="watch/${id}.html" aria-label="Watch ${esc(f.title)}"><img src="${folder}/poster.jpg" width="1280" height="720" loading="lazy" alt="${esc(f.title)}"><span class="chapter-play" aria-hidden="true">▶</span><span class="chapter-time">${esc(runtimeLabel(f.duration_seconds))}</span></a><div class="cinema-copy"><p class="eyebrow">${description}</p><h3>${esc(f.title)}</h3><p>${esc(f.description)}</p><p class="film-provenance">MOMM ${esc(f.version)} · recorded ${esc(f.recorded_date)} · consented synthetic Dom voice, ${esc(f.narration_speed)}×</p><a class="button" href="watch/${id}.html">Watch, captions &amp; transcript →</a></div></div></section>`;

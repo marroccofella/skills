@@ -1,0 +1,2 @@
+// Shared by the homepage and the media gallery.
+export const filmLink = '<aside class="missing-seat"><a href="films/the-missing-seat/"><img src="films/the-missing-seat/poster.jpg" width="1920" height="1080" loading="lazy" alt=""><span><small>FEATURE FILM · 9:22 · SYNTHETIC DOM VOICE</small><strong>The Missing Seat</strong>Why does a workshop with one seat left say it’s full? Follow the test, question a research headline and compare two images. Explore the timeline through MOMM 1.18.4.<b>Watch the film and explore revisions →</b></span></a></aside>';

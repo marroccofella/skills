@@ -1,0 +1,820 @@
+WEBVTT
+
+1
+00:00:01.200 --> 00:00:03.931
+This is a synthesised version of my voice,
+
+2
+00:00:03.952 --> 00:00:08.202
+on an experimental model, using a tiny
+amount of compute.
+
+3
+00:00:10.350 --> 00:00:14.678
+I'm Dom. Our story starts with the market
+in twenty eighteen.
+
+4
+00:00:14.699 --> 00:00:16.948
+Language models were learning to read.
+
+5
+00:00:16.969 --> 00:00:20.551
+Here's a question that still bothers me.
+Who checks their work?
+
+6
+00:00:21.353 --> 00:00:24.537
+Imagine you're running a workshop. A
+hundred places.
+
+7
+00:00:24.558 --> 00:00:27.603
+Ninety nine booked. I try to buy the last
+ticket.
+
+8
+00:00:27.624 --> 00:00:30.779
+Your website says, sold out. Where did my
+seat go?
+
+9
+00:00:31.930 --> 00:00:33.100
+Read the line aloud.
+
+10
+00:00:33.121 --> 00:00:37.269
+After my booking, the total must be less
+than a hundred. Ah!
+
+11
+00:00:37.290 --> 00:00:40.849
+You promised a hundred seats. You built a
+room for ninety nine.
+
+12
+00:00:41.645 --> 00:00:45.879
+Now you're writing up that workshop.
+Scores went up twelve points.
+
+13
+00:00:45.900 --> 00:00:46.539
+Brilliant!
+
+14
+00:00:46.560 --> 00:00:50.939
+Until somebody asks, what happened to the
+people who didn't take the course?
+
+15
+00:00:52.097 --> 00:00:55.537
+Their scores rose ten points. That leaves
+a gap of two.
+
+16
+00:00:55.558 --> 00:00:56.999
+Did the course cause it?
+
+17
+00:00:57.020 --> 00:01:01.101
+We need to know how the groups were chosen
+and what else changed.
+
+18
+00:01:01.555 --> 00:01:04.159
+I'd publish the two results side by side.
+
+19
+00:01:04.180 --> 00:01:06.632
+Imagine the phone call you just avoided.
+
+20
+00:01:06.653 --> 00:01:10.766
+You told our readers the course caused a
+twelve point improvement.
+
+21
+00:01:10.787 --> 00:01:11.939
+Can you prove it?
+
+22
+00:01:13.437 --> 00:01:16.834
+I remember calling one idea the General
+Intelligence Network.
+
+23
+00:01:16.855 --> 00:01:20.355
+The attraction was bringing different
+abilities together.
+
+24
+00:01:20.376 --> 00:01:22.673
+Here's what that means to me today.
+
+25
+00:01:22.694 --> 00:01:25.395
+Give the second reader a reason to
+disagree.
+
+26
+00:01:25.847 --> 00:01:29.665
+In October twenty eighteen, the paper on
+BERT showed
+
+27
+00:01:29.686 --> 00:01:32.306
+how to adapt a language model to classify
+text.
+
+28
+00:01:32.327 --> 00:01:34.778
+A year later, T5 could summarise it.
+
+29
+00:01:34.799 --> 00:01:37.582
+Now try passing an instruction between
+them.
+
+30
+00:01:38.055 --> 00:01:39.985
+A red boat without a sail.
+
+31
+00:01:40.006 --> 00:01:43.825
+Lose the word without, and every step that
+follows can work perfectly.
+
+32
+00:01:43.846 --> 00:01:45.842
+You'll still get the wrong boat.
+
+33
+00:01:46.305 --> 00:01:47.949
+In January twenty twenty one,
+
+34
+00:01:47.970 --> 00:01:50.798
+a model called CLIP could match words with
+pictures.
+
+35
+00:01:50.819 --> 00:01:53.716
+Give it three boats. Would it pick the
+right one?
+
+36
+00:01:53.737 --> 00:01:55.154
+Check the sail yourself.
+
+37
+00:01:55.638 --> 00:01:59.232
+August twenty twenty two. Stable Diffusion
+went public.
+
+38
+00:01:59.253 --> 00:02:03.402
+With a suitable graphics card, you could
+generate pictures at home.
+
+39
+00:02:03.423 --> 00:02:06.207
+Now you could test a hunch, over and over.
+
+40
+00:02:06.680 --> 00:02:10.944
+What if you kept the seed, the model and
+the camera angle fixed?
+
+41
+00:02:10.965 --> 00:02:14.443
+Change the light. Now you can ask a much
+better question.
+
+42
+00:02:14.464 --> 00:02:16.404
+Did that change actually help?
+
+43
+00:02:17.228 --> 00:02:22.172
+A team message from December twenty twenty
+three mentions testing Promptus.
+
+44
+00:02:22.193 --> 00:02:24.846
+Looking back at our work on creative
+workflows, the interesting
+
+45
+00:02:24.867 --> 00:02:29.791
+question for me is, how do you get the
+pieces to work together?
+
+46
+00:02:30.263 --> 00:02:32.756
+Our guides, created in December twenty
+twenty four,
+
+47
+00:02:32.777 --> 00:02:36.184
+describe connecting visual tools. Imagine
+three jobs.
+
+48
+00:02:36.205 --> 00:02:39.692
+Make the file. Deliver it. Open it at the
+other end.
+
+49
+00:02:40.180 --> 00:02:44.607
+A test plan from April twenty twenty five
+deals with delivery.
+
+50
+00:02:44.628 --> 00:02:47.729
+Here's why. Say the generator reports
+success. Lovely.
+
+51
+00:02:47.750 --> 00:02:50.458
+Now open the attachment. There isn't one.
+
+52
+00:02:51.597 --> 00:02:55.259
+A catalogue created that July lists
+workflows and settings.
+
+53
+00:02:55.280 --> 00:02:58.079
+That's useful when a result surprises you.
+
+54
+00:02:58.100 --> 00:03:01.577
+Can you run the same steps again? Can
+somebody else?
+
+55
+00:03:02.395 --> 00:03:05.098
+Put that missing file beside our missing
+seat.
+
+56
+00:03:05.119 --> 00:03:08.515
+One screen says success. The other says
+sold out.
+
+57
+00:03:08.536 --> 00:03:10.807
+Neither customer gets what they asked for.
+
+58
+00:03:10.828 --> 00:03:13.650
+That's the connection I see with code
+review.
+
+59
+00:03:14.138 --> 00:03:16.998
+On the seventeenth of August, twenty
+twenty six,
+
+60
+00:03:17.019 --> 00:03:19.866
+we published a tool called
+multi-llm-review.
+
+61
+00:03:19.887 --> 00:03:23.464
+The same day it took the name Mixture of
+Model Modality.
+
+62
+00:03:23.930 --> 00:03:25.897
+One agent writes. The others challenge it.
+
+63
+00:03:25.918 --> 00:03:31.168
+The writer has to reproduce a serious
+objection and decide what to change.
+
+64
+00:03:31.189 --> 00:03:33.140
+That's why we call it the governor.
+
+65
+00:03:33.937 --> 00:03:35.371
+Back to my ticket.
+
+66
+00:03:35.392 --> 00:03:39.604
+Try total bookings of ninety nine, a
+hundred, then a hundred and one.
+
+67
+00:03:39.625 --> 00:03:42.771
+Watch the middle test. Now allow equality.
+I get my seat.
+
+68
+00:03:42.792 --> 00:03:45.709
+Nobody gets to sell the next one.
+
+69
+00:03:46.180 --> 00:03:49.626
+This is the actual ledger for the first
+cut of this film.
+
+70
+00:03:49.647 --> 00:03:51.161
+Four reviewers replied.
+
+71
+00:03:51.182 --> 00:03:56.006
+They spotted a date that sounded much more
+certain than the records justified.
+
+72
+00:03:56.472 --> 00:03:58.267
+A workbook was created in March.
+
+73
+00:03:58.288 --> 00:04:01.817
+That doesn't prove a particular sentence
+was there in March.
+
+74
+00:04:01.838 --> 00:04:03.188
+We changed the script.
+
+75
+00:04:03.209 --> 00:04:06.299
+That's your reputation on the line, in a
+single word.
+
+76
+00:04:07.103 --> 00:04:10.458
+Think back to the workshop headline. Now
+try a survey.
+
+77
+00:04:10.479 --> 00:04:14.209
+Ask one reader, who does the headline
+imply we're talking about?
+
+78
+00:04:14.230 --> 00:04:16.379
+Ask another, who actually answered?
+
+79
+00:04:17.187 --> 00:04:18.798
+Take a research report.
+
+80
+00:04:18.819 --> 00:04:22.056
+Eight successes out of ten replies sounds
+impressive.
+
+81
+00:04:22.077 --> 00:04:24.052
+But you invited twenty people.
+
+82
+00:04:24.073 --> 00:04:28.709
+That's eighty percent of respondents, and
+forty percent of everyone invited.
+
+83
+00:04:29.180 --> 00:04:33.261
+Now imagine the headline says, eight out
+of ten customers recommend us.
+
+84
+00:04:33.282 --> 00:04:36.981
+Would you sign that? Ask a second reader
+to check every number
+
+85
+00:04:37.002 --> 00:04:39.411
+against the survey before you publish.
+
+86
+00:04:39.888 --> 00:04:43.230
+A teacher could ask for the most
+convincing wrong answer.
+
+87
+00:04:43.251 --> 00:04:45.647
+Let a student find the hidden assumption.
+
+88
+00:04:45.668 --> 00:04:49.361
+Then change one fact and see if the
+explanation still holds.
+
+89
+00:04:49.847 --> 00:04:53.171
+In chapter two, she throws the only key
+into the river.
+
+90
+00:04:53.192 --> 00:04:56.749
+In chapter nine, she unlocks the door.
+Don't rewrite my novel.
+
+91
+00:04:56.770 --> 00:04:58.813
+Just tell me how she got in!
+
+92
+00:05:00.312 --> 00:05:03.195
+Now for a harder test. No numbers. Two
+pictures.
+
+93
+00:05:03.216 --> 00:05:05.673
+Which would you put on the cover?
+
+94
+00:05:05.694 --> 00:05:08.743
+Make your choice before I tell you what I
+asked for.
+
+95
+00:05:10.228 --> 00:05:13.674
+Remember the cat? I asked for a small
+brown felt hat,
+
+96
+00:05:13.695 --> 00:05:16.505
+a wooden window sill and soft morning
+light.
+
+97
+00:05:16.526 --> 00:05:18.573
+Still happy with your choice?
+
+98
+00:05:19.722 --> 00:05:22.718
+I love the drama in this one. But that
+hat!
+
+99
+00:05:22.739 --> 00:05:25.572
+Look how far the brim sticks out beyond
+the head.
+
+100
+00:05:25.593 --> 00:05:28.124
+And look at the hard shadow on the wood.
+
+101
+00:05:28.597 --> 00:05:32.329
+Here's the revision. Smaller hat. Both
+ears visible. Softer light.
+
+102
+00:05:32.350 --> 00:05:35.604
+Have we proved it's morning? Of course we
+haven't.
+
+103
+00:05:35.625 --> 00:05:37.681
+A window can't tell you the time.
+
+104
+00:05:38.138 --> 00:05:40.542
+The reviewers didn't agree on everything.
+
+105
+00:05:40.563 --> 00:05:42.298
+One preferred the correction.
+
+106
+00:05:42.319 --> 00:05:44.560
+Another thought we'd lost the warmth.
+
+107
+00:05:44.581 --> 00:05:48.489
+That's an interesting decision for an art
+director. Keep the fit.
+
+108
+00:05:48.510 --> 00:05:50.164
+Bring back the warmth.
+
+109
+00:05:51.645 --> 00:05:54.714
+Suppose you're working in Claude. You want
+an image.
+
+110
+00:05:54.735 --> 00:05:58.188
+Claude can stay in charge, ask permission
+to use a connected
+
+111
+00:05:58.209 --> 00:06:01.377
+image maker, and get the picture back for
+inspection.
+
+112
+00:06:01.847 --> 00:06:04.951
+How do you stop a famous name winning?
+Hide it.
+
+113
+00:06:04.972 --> 00:06:07.416
+Score each picture against the same brief.
+
+114
+00:06:07.437 --> 00:06:10.806
+Record the criticism before you reveal who
+made what.
+
+115
+00:06:11.263 --> 00:06:15.507
+Then, with your permission, send each
+maker notes on its own picture.
+
+116
+00:06:15.528 --> 00:06:17.645
+Try again. Compare the results.
+
+117
+00:06:17.666 --> 00:06:20.377
+You decide which version earns the cover.
+
+118
+00:06:20.847 --> 00:06:22.542
+Look at our own artwork.
+
+119
+00:06:22.563 --> 00:06:24.644
+Where do the reviewers send their answers?
+
+120
+00:06:24.665 --> 00:06:27.425
+In the first picture you almost have to
+guess.
+
+121
+00:06:27.888 --> 00:06:31.164
+There. Three coloured lines lead back to
+verification.
+
+122
+00:06:31.185 --> 00:06:33.971
+We removed two distracting slogans as
+well.
+
+123
+00:06:33.992 --> 00:06:37.884
+A very specific criticism made the
+explanation easier to see.
+
+124
+00:06:38.347 --> 00:06:42.159
+Here's the actual setup screen. Choose the
+agent that drives.
+
+125
+00:06:42.180 --> 00:06:43.494
+Check for updates.
+
+126
+00:06:43.515 --> 00:06:47.295
+And before trusting a green light, ask
+what it tested.
+
+127
+00:06:47.763 --> 00:06:49.365
+A saved account is a clue.
+
+128
+00:06:49.386 --> 00:06:53.265
+A reply to a harmless test sentence is
+stronger evidence.
+
+129
+00:06:53.286 --> 00:06:57.987
+Even the layout had to be tested again
+after the account details arrived.
+
+130
+00:06:58.472 --> 00:07:00.999
+The ledger learned to read summaries
+aloud.
+
+131
+00:07:01.020 --> 00:07:02.874
+Reviewers could take attachments.
+
+132
+00:07:02.895 --> 00:07:05.631
+The local and public branches came
+together,
+
+133
+00:07:05.652 --> 00:07:08.900
+making the picture experiment part of a
+wider story.
+
+134
+00:07:09.728 --> 00:07:11.351
+Here's what we can measure.
+
+135
+00:07:11.372 --> 00:07:13.843
+In one snapshot of our own development,
+
+136
+00:07:13.864 --> 00:07:16.515
+we recorded a hundred and fifty three
+runs.
+
+137
+00:07:16.536 --> 00:07:18.892
+And five hundred and seventy decisions.
+
+138
+00:07:19.347 --> 00:07:22.023
+Three hundred and two suggestions were
+applied.
+
+139
+00:07:22.044 --> 00:07:24.635
+Two hundred and fifty one were rejected.
+
+140
+00:07:24.656 --> 00:07:27.263
+The rest were deferred or carried older
+labels.
+
+141
+00:07:27.284 --> 00:07:30.203
+Imagine accepting every suggestion
+automatically!
+
+142
+00:07:30.680 --> 00:07:33.007
+Those numbers describe what we did.
+
+143
+00:07:33.028 --> 00:07:35.687
+They don't tell you how many bugs escaped.
+
+144
+00:07:35.708 --> 00:07:39.568
+To measure that, plant known errors
+alongside clean examples.
+
+145
+00:07:39.589 --> 00:07:42.117
+Count the misses and the false alarms.
+
+146
+00:07:42.937 --> 00:07:44.861
+Updates became an explicit choice.
+
+147
+00:07:44.882 --> 00:07:47.501
+Preview the signed release, inspect the
+changes,
+
+148
+00:07:47.522 --> 00:07:49.699
+then decide whether to install.
+
+149
+00:07:49.720 --> 00:07:52.531
+Keep a receipt so you can find your way
+back.
+
+150
+00:07:53.013 --> 00:07:55.002
+Every extra opinion has a cost.
+
+151
+00:07:55.023 --> 00:07:58.057
+Start with a small change, choose the
+relevant
+
+152
+00:07:58.078 --> 00:08:00.546
+reviewers, and check the token estimates.
+
+153
+00:08:00.567 --> 00:08:04.124
+A second opinion on one paragraph may be
+all you need.
+
+154
+00:08:04.597 --> 00:08:06.830
+You sign in with your existing account.
+
+155
+00:08:06.851 --> 00:08:11.257
+Your plan still has limits. Want to use
+your own direct API key?
+
+156
+00:08:11.278 --> 00:08:12.984
+That's outside this release.
+
+157
+00:08:13.472 --> 00:08:15.599
+Say the security reviewer drops out.
+
+158
+00:08:15.620 --> 00:08:17.832
+Another route can take the same brief.
+
+159
+00:08:17.853 --> 00:08:21.754
+Keep the failure in the record. If nobody
+covered it, say so.
+
+160
+00:08:22.222 --> 00:08:25.136
+We call our self hosted reviewers
+Bumblers.
+
+161
+00:08:25.157 --> 00:08:27.379
+You can put a model on a machine you
+control,
+
+162
+00:08:27.400 --> 00:08:30.261
+give it a specific job and call it by
+name.
+
+163
+00:08:30.282 --> 00:08:32.604
+Check where every other copy goes, too.
+
+164
+00:08:33.097 --> 00:08:36.530
+Now follow our example. The old line
+rejects one hundred.
+
+165
+00:08:36.551 --> 00:08:40.736
+The new line accepts it. A reviewer
+reading only the deleted line
+
+166
+00:08:40.757 --> 00:08:43.457
+would report a bug that was already fixed.
+
+167
+00:08:43.930 --> 00:08:46.851
+What if you upgrade, then need to go back?
+
+168
+00:08:46.872 --> 00:08:50.545
+The next release protects your private
+ledger through both steps.
+
+169
+00:08:50.566 --> 00:08:54.082
+You can roll back offline and still have
+the evidence.
+
+170
+00:08:54.555 --> 00:08:57.335
+The latest release shows which tools can
+be
+
+171
+00:08:57.356 --> 00:08:59.903
+updated together and how each one is
+doing.
+
+172
+00:08:59.924 --> 00:09:02.470
+It also gives you a recovery path if saved
+
+173
+00:09:02.491 --> 00:09:05.169
+reviewer settings cannot be opened safely.
+
+174
+00:09:05.978 --> 00:09:09.978
+Today, the first of January twenty twenty
+seven, here's my challenge.
+
+175
+00:09:09.999 --> 00:09:11.741
+Try it on your own work.
+
+176
+00:09:11.762 --> 00:09:14.515
+A booking rule, a research claim, a story.
+
+177
+00:09:14.536 --> 00:09:17.283
+First write down what would prove you
+wrong.
+
+178
+00:09:18.103 --> 00:09:20.381
+And when they all agree? Run the test.

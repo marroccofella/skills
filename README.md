@@ -2,7 +2,7 @@
 
 **Give your coding agent a second opinion.** MOMM asks other AI tools to review a change. Your agent checks their findings, makes the edits and keeps a private record of the decisions.
 
-[Install or update](https://marroccofella.github.io/skills/momm/install.html) · [Watch the walkthrough](https://marroccofella.github.io/skills/momm/) · [Inspect the evidence](https://marroccofella.github.io/skills/momm/evidence.html) · [Browse all skills](#skill-directory)
+[Install or update](https://marroccofella.github.io/skills/momm/install.html) · [Watch The Missing Seat · 9:22](https://marroccofella.github.io/skills/momm/films/the-missing-seat/) · [Watch the walkthrough](https://marroccofella.github.io/skills/momm/) · [Inspect the evidence](https://marroccofella.github.io/skills/momm/evidence.html) · [Browse all skills](#skill-directory)
 
 [![MOMM signed release](https://img.shields.io/badge/MOMM-1.18.4-blue)](https://github.com/marroccofella/skills/releases/tag/momm-1.18.4)
 [![CI](https://github.com/marroccofella/skills/actions/workflows/self-test.yml/badge.svg?branch=main)](https://github.com/marroccofella/skills/actions/workflows/self-test.yml?query=branch%3Amain)
