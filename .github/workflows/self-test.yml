@@ -664,6 +664,10 @@ jobs:
       - name: myrepo offline safety self-test
         if: ${{ !cancelled() }}
         run: node myrepo/scripts/publish.mjs --self-test
+      - name: myrepo publisher against throwaway repositories
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node myrepo/scripts/publish.test.mjs
       - name: myskills integrated health contract
         if: ${{ !cancelled() }}
         run: node myskills/scripts/run-all.mjs --pretty

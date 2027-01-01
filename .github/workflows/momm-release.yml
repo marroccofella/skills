@@ -243,6 +243,7 @@ jobs:
           node momm/scripts/invariants.test.mjs
           node momm/scripts/second-look.test.mjs
           node myrepo/scripts/publish.mjs --self-test
+          node myrepo/scripts/publish.test.mjs
           test -z "$(git status --porcelain)"
       - name: Build the standalone MOMM source download
         if: inputs.mode == 'stable'

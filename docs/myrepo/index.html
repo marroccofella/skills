@@ -29,7 +29,22 @@
 <section class="card">
 <h2>What it does</h2>
 <p>Publishes browser-ready projects, or provides a landing page for projects that need local software. Preserves existing documentation by default.</p>
-<p>Checks publishable files and the Git history being introduced for secrets and machine-specific paths. Its offline self-test checks safety gates separately from GitHub account readiness.</p>
+<p>Checks every file, commit and commit message being published for secrets and machine-specific paths. Its offline self-test checks safety gates separately from GitHub account readiness.</p>
+</section>
+<section class="card" id="release-notes">
+<h2>New in myrepo 1.4.0</h2>
+<p class="muted">1 January 2027</p>
+<p><strong>Update before your next publish.</strong> Earlier versions could upload a credential while reporting that the history scan was clean.</p>
+<ul>
+<li><strong>History is checked in full.</strong> Allowing local paths no longer hides a credential, and key files that were committed and later deleted are found.</li>
+<li><strong>Every text file is scanned,</strong> whatever its type, encoding or file name. So are staged content and commit messages.</li>
+<li><strong>More credentials are recognised:</strong> unquoted values, provider tokens, passwords in web addresses and encrypted private keys.</li>
+<li><strong>Anything that cannot be read stops the publish.</strong></li>
+<li><strong>Previews are safer.</strong> A dry run lists the files it would publish, and a forgotten option value can no longer turn a preview into a real publish.</li>
+<li><strong>Large histories scan in seconds.</strong></li>
+</ul>
+<p>A scan recognises patterns, so a clean result is not proof that nothing is secret. If you published with an earlier version, replace any credential that was ever committed.</p>
+<p><a class="button" href="https://github.com/marroccofella/skills/releases/tag/myrepo-1.4.0">Read the full release notes →</a></p>
 </section>
 <section class="card">
 <h2>What you need</h2>
@@ -37,6 +52,7 @@
 </section>
 <section class="card">
 <h2>Install and use</h2>
+<p>Already installed from a clone? Run <code>git pull</code> in it, then <code>node myrepo/scripts/publish.mjs --version</code>, which should print <code>myrepo 1.4.0</code>.</p>
 <p>Clone the public skills collection, then preview installation into your chosen compatible harness. This example selects Codex; use the installer’s documented target for another harness.</p>
 <pre>git clone https://github.com/marroccofella/skills
 cd skills
