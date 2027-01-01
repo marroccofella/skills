@@ -99,8 +99,8 @@ function leaks(text) {
 }
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 // The public evidence snapshot quotes reviewers' own test suggestions, which name five synthetic
-// tokens. It is a dated record with a hash sidecar, so it is not rewritten; the publish scanner has no
-// token-shape rule and passes it. Only these exact strings, by SHA-256, are accepted in those two
+// tokens. It is a dated record with a hash sidecar, so it is not rewritten; the publish scanner (1.4.0)
+// recognises all five as synthetic and passes it. Only these exact strings, by SHA-256, are accepted in those two
 // files (the ledger page embeds the same snapshot). Anything else token-shaped there still fails.
 const QUOTED_IN_PUBLIC_EVIDENCE = new Set(['8a0667873c5589a0f9e0ddb31465a80ae10a58712ba61abbd1d0e700e6ab279f', '7f9cd0e286e182729ca4bdfd0dc4bd32f173dfe7d66f1f0e14581fb10357d93f',
   '9f5489275a61ca80009c7b5c418cfae562e681562035a3000ec9399208245cef', 'ce6cda95d1d8e0207ee14ed9072077d9402fcf444387fd70efb052acbb92e0d0', '743554670c6065b3f7f13ac4f07e392f977b3556ceb7457411633c454bcbece8']);
@@ -121,7 +121,7 @@ check('home paths: every spelling is reported, with its line; placeholders and w
   for (const fine of [['C:', 'Users', '<you>', 'x'].join(sep), ['C:', 'Users', '...'].join(sep + sep), ['', 'home', 'user', 'project'].join('/'), ['', 'Users', 'name,'].join('/'), ['C:', 'Users', 'fixture'].join('/'),
     'https://example.invalid' + ['', 'home', 'octocat', 'repo'].join('/'), '.' + ['', 'home', 'index.html'].join('/'), "['C:', 'Users', 'u'].join(sep)"])
     assert.deepEqual(kinds('see ' + fine), [], fine);
-  // A name that only starts like a placeholder is still a name (the publish scanner excuses it; this is stricter).
+  // A name that only starts like a placeholder is still a name (the publish scanner agrees since 1.4.0).
   assert.deepEqual(kinds(['', 'home', 'username42', 'x'].join('/')), ['machine home path']);
   const [hit] = leaks('one\ntwo\n' + ['', 'home', 'someone', 'x'].join('/') + '\n');
   assert.equal(hit.line, 3);

@@ -10,20 +10,20 @@ Turn a local project into its own public GitHub repository with a browser-runnab
 ## Hard constraints
 
 - **Publishing is outward-facing and requires the user's explicit go-ahead.** Before creating or pushing anything public, confirm with the user in chat: the exact repo name, public vs. private, and what will be pushed. A `--dry-run` preview is the safe way to show them first.
-- **Never leak the local machine.** The publisher runs a privacy scan and refuses if it finds home/workspace paths (e.g. `C:\Users\...`, `/home/...`). Do not pass `--allow-paths` to silence it unless the user confirms those strings are intentional and safe.
-- **Never publish secrets.** Do not publish a directory containing credentials, tokens, `.env` files, or private keys. Check before running.
+- **Never leak the local machine.** The publisher runs a privacy scan and refuses if it finds home paths (e.g. `C:\Users\...`, `/home/...`) or this machine's own home, project or workspace folder on any drive. Do not pass `--allow-paths` to silence it unless the user confirms those strings are intentional and safe. It waives local paths only, never a secret.
+- **Never publish secrets.** The publisher scans every file git would push, staged content, outgoing history (including deleted files) and commit messages, and refuses on any secret or unreadable file. There is no option to waive that. A scan recognises patterns, so a clean result is not proof: still check before running. Never work around a refusal by renaming or splitting a value. If a real credential was ever shared, tell the user to replace it.
 - **Verify, don't assume.** The publisher polls the live Pages URL until it returns 200. Report the *verified* URL; if it did not go green, say so (Pages builds can lag a few minutes) rather than claiming it is live.
 - **OAuth only.** Authentication is the user's existing `gh` login. Never request, embed, or suggest a Personal Access Token in code or committed files.
 
 ## Verify it offline
 
-Before diagnosing GitHub setup, prove that myrepo 1.3.1's local safety gates work:
+Before diagnosing GitHub setup, prove that myrepo's local safety gates work:
 
 ```text
 node scripts/publish.mjs --self-test
 ```
 
-This deterministic self-test uses temporary fixtures to exercise the clean-project, secret-file, inline-credential, private-key, and local-user-path cases. It makes zero network calls, runs no external commands, and does not require `gh` or a signed-in account.
+This deterministic self-test uses temporary fixtures to exercise secret files, credentials in many formats and encodings, private keys, local paths, and the placeholders that must stay publishable. It makes zero network calls, runs no external commands, and does not require `gh` or a signed-in account. In a full checkout, `node scripts/publish.test.mjs` also runs the whole publisher, history scan included, against throwaway repositories with GitHub stubbed; it needs only git.
 
 Treat publisher health and GitHub readiness as separate signals:
 
@@ -42,13 +42,15 @@ A missing CLI or signed-out account does not mean the safety gates failed. Repor
    node scripts/publish.mjs --name <repo> --desc "<one-line description>" --dry-run
    ```
 
+   Show the user the `files` list (the first 200; `files_truncated` says when there are more, `files_to_publish` how many), any commit e-mail address it says will become public, and any waived local paths.
+
 3. After the user confirms, publish for real:
 
    ```text
    node scripts/publish.mjs --name <repo> --desc "<one-line description>" --title "<Human Title>"
    ```
 
-   This scaffolds `README.md`, `LICENSE`, and `.nojekyll` (keeping any existing README unless `--force-docs`), commits, creates `‹login›/‹repo›` (public by default; `--private` disables Pages), pushes, enables Pages, and verifies the live URL.
+   This scaffolds `README.md`, `LICENSE`, and `.nojekyll` (keeping any existing README or licence unless `--force-docs`), commits, creates `‹login›/‹repo›` (public by default; `--private` disables Pages), pushes, enables Pages, and verifies the live URL.
 
 4. Relay the two links the publisher reports to the user: the **repository** and the **live in-browser page**. Both also appear in the JSON on stdout (`repo`, `pages_url`).
 
@@ -58,8 +60,10 @@ Scaffolded docs carry the 42.uk identity: the `◆` mark, the project title and 
 
 ## Options
 
-`--dir <path>` project dir · `--private` (no Pages) · `--no-pages` · `--force-docs` overwrite README/LICENSE · `--allow-paths` skip the local-path privacy refusal (confirm first; secret checks remain mandatory). Entries git ignores (`.ensemble_reviews/`, model caches, `.env`) are skipped by the scan because they can never be pushed; everything git would publish is scanned · `--dry-run` · `--self-test` (offline safety gates) · `--version`.
+`--dir <path>` project dir · `--private` (no Pages) · `--no-pages` · `--force-docs` overwrite README/LICENSE (never a licence under another name or declared in `package.json`) · `--allow-paths` publish despite local paths (confirm first; secret checks remain mandatory). Entries git ignores (`.ensemble_reviews/`, model caches, `.env`) are skipped by the scan because they can never be pushed; everything git would publish is scanned · `--co-author "Name <email>"` credit a co-author in the commit · `--dry-run` · `--self-test` (offline safety gates) · `--version`.
 
 Every publish is recorded to an owner-only local log at `~/.myrepo/publishes.jsonl` (which myrepo version pushed what, where, and what the scan found) — your debuggable audit trail. Each run confesses its version and checks for updates (fail-silent, cached daily; disable with `NO_UPDATE_CHECK=1`).
+
+Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 Companion skills: **momm** (review the code before you ship it) and **myvoice** (add a consented local voice). A good flow is *momm → fix → myrepo*.
