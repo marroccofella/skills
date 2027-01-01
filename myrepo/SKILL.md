@@ -42,7 +42,7 @@ A missing CLI or signed-out account does not mean the safety gates failed. Repor
    node scripts/publish.mjs --name <repo> --desc "<one-line description>" --dry-run
    ```
 
-   Show the user the `files` list (the first 200; `files_truncated` says when there are more, `files_scanned` how many), any commit e-mail address it says will become public, and any waived local paths.
+   Show the user the `files` list (the first 200; `files_truncated` says when there are more, `files_to_publish` how many), any commit e-mail address it says will become public, and any waived local paths.
 
 3. After the user confirms, publish for real:
 

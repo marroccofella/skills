@@ -88,7 +88,8 @@ const looksRealUnquoted = (value) => looksReal(value) && /[A-Za-z]/.test(value) 
 const COMMON_LOGIN = /^(?:pass|passwd|password|pwd|pw|secret|user|username|token|root|admin|postgres|guest|x-oauth-basic|\*+|x+|\.+)$/i;
 const LOCAL_HOST = /^(?:localhost|127\.0\.0\.1|\[?::1\]?|0\.0\.0\.0|host|hostname|(?:.*\.)?example\.(?:com|org|net)|.*\.(?:invalid|test|example|localhost))$/i;
 function realUrlLogin([, user, secret, host]) {
-  return secret !== user && !COMMON_LOGIN.test(secret) && !LOCAL_HOST.test(host)
+  return secret !== user && !COMMON_LOGIN.test(secret)
+    && (!LOCAL_HOST.test(host) || (secret.length >= 10 && mixed(secret))) // a simple development password is fine on localhost, a random one is not
     && !isExpression(secret) && !/^[$%{[]/.test(secret) && !SYNTHETIC.test(secret) && (!PLACEHOLDER.test(secret) || looksRandom(secret));
 }
 const any = (text, pattern, test) => { for (const match of text.matchAll(pattern)) if (test(match)) return true; return false; };
@@ -176,13 +177,14 @@ export function decodeText(bytes) {
 function swapped(bytes) { return Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2))).swap16().toString("utf16le"); }
 
 // One file's contents. Binary data is checked for what is unmistakable there: key blocks, provider
-// tokens, and this machine's own folders (image metadata and debug symbols often carry them).
+// tokens, random-looking assigned values, and this machine's own folders (image metadata and debug symbols often carry them).
 export function inspectBytes(file, bytes, machine = null) {
   const text = decodeText(bytes);
   if (text !== null) return { credentials: findCredentials(text, { config: isConfig(file) }), leak: findPathLeak(text, machine) };
   const raw = bytes.toString("latin1");
   const credentials = [];
   if (PRIVATE_KEY.test(raw)) credentials.push("private key");
+  if (any(raw, QUOTED, (m) => looksRandom(m[5]))) credentials.push("inline credential");
   if (any(raw, TOKEN_SHAPE, (m) => !isSyntheticToken(m[0]))) credentials.push("provider token");
   return { credentials, leak: machine?.exec(raw)?.[0] ?? null };
 }
@@ -222,9 +224,12 @@ function git(dir, args, { input, maxBuffer = 512 * MB } = {}) {
 const listZ = (buffer) => buffer.toString("utf8").split("\0").filter(Boolean);
 
 // The files `git add -A` would stage, by git's own ignore rules, whether or not this is a repository
-// yet. node_modules counts only when already tracked: myrepo's .gitignore entries exclude the rest.
+// yet. An untracked node_modules is left out, because myrepo is about to ignore it; where .gitignore
+// already has that entry, its own rules (which may let some of it back in) decide.
 export function publishableFiles(dir) {
-  const others = ["ls-files", "-z", "--others", "--exclude-standard", "-x", "node_modules/"];
+  const others = ["ls-files", "-z", "--others", "--exclude-standard"];
+  let rules = ""; try { rules = fs.readFileSync(path.join(dir, ".gitignore"), "utf8"); } catch {}
+  if (!rules.split(/\r?\n/).some((line) => line.trim() === "node_modules/")) others.push("-x", "node_modules/");
   if (fs.existsSync(path.join(dir, ".git"))) {
     const tracked = git(dir, ["ls-files", "-z", "--cached"]), fresh = git(dir, others);
     if (!tracked.ok || !fresh.ok) return { error: tracked.err || fresh.err };

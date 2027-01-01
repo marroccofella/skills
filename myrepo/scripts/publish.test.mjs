@@ -57,6 +57,7 @@ const SECRET = /secrets? found|secret-bearing|inline credential/, PATHS = /local
 // name, project, { args, env, stops: expected message (absent = must publish), then: extra assertions }
 const cases = [
   ["a clean project is published", tree({}), { then: (r) => { assert(fs.existsSync(path.join(r.dir, "LICENSE"))); assert(r.calls.some((c) => c.gh?.includes("--public"))); assert(!/Co-authored-by/i.test(git(r.dir, "log", "-1", "--format=%B")), "no model is credited unasked"); } }],
+  ["a repository with no commits yet is published", (dir) => { tree({})(dir); git(dir, "init", "-q", "-b", "main"); }, {}],
   ["--co-author is added when given", tree({}), { args: ["--co-author", "A B <a@users.noreply.github.com>"], then: (r) => assert.match(git(r.dir, "log", "-1", "--format=%B"), /Co-authored-by: A B/) }],
 
   // History
@@ -80,7 +81,8 @@ const cases = [
   ...Object.entries({
     "unquoted YAML": { "config.yml": `${login}: ${VALUE}\n` }, "unquoted KEY=value": { "app.conf": `API_${label}=${VALUE}\n` }, "a shell export": { "run.sh": `export ${label}=${VALUE}\n` },
     "an extensionless file": { Dockerfile: `ENV ${label}=${VALUE}\n` }, "a provider token under a neutral name": { "a.js": `const gh = "${"gh" + "p_"}${VALUE}${VALUE}";\n` },
-    "a database URL": { "a.js": `connect("postgres://app:${VALUE}@db.internal/app");\n` }, "a backtick string": { "a.js": `const ${label} = \`${VALUE}\`;\n` },
+    "a database URL": { "a.js": `connect("postgres://app:${VALUE}@db.internal/app");\n` }, "a database URL on this machine": { "a.js": `connect("postgres://app:${VALUE}@localhost/app");\n` },
+    "a credential after binary data": { "a.js": Buffer.concat([Buffer.alloc(9000), Buffer.from(assign)]) }, "a backtick string": { "a.js": `const ${label} = \`${VALUE}\`;\n` },
     "a typed declaration": { "a.ts": `const ${label}: string = "${VALUE}";\n` }, "a value containing $ and (": { "a.js": `const db_${login} = "v7Zq$4mN(8rT2x";\n` },
     "PowerShell": { "deploy.ps1": `$${label} = "${VALUE}"\n` }, "a notebook": { "n.ipynb": JSON.stringify({ source: [`${label} = "${VALUE}"\n`] }) }, "PHP": { "a.php": `<?php return ['${label}' => '${VALUE}'];` },
     "Terraform": { "main.tf": `service_${label} = "${VALUE}"\n` }, "XML": { "web.xml": `<${login}>${VALUE}</${login}>` }, "UTF-16 with a mark": { "c.json": Buffer.from(`\ufeff{"${label}": "${VALUE}"}`, "utf16le") },
@@ -92,6 +94,8 @@ const cases = [
   }).map(([what, files]) => [`files: ${what}`, tree(files), { stops: SECRET }]),
   ["files: a tracked node_modules folder", (dir) => start(dir, { "node_modules/x/a.js": assign }), { stops: SECRET }],
   ["files: an untracked node_modules folder is not published", tree({ "node_modules/x/a.js": assign }), { then: (r) => assert(!git(r.dir, "ls-files").includes("node_modules")) }],
+  ["files: node_modules that .gitignore lets back in is listed in the preview", tree({ ".gitignore": "node_modules/\n!node_modules/\n", "node_modules/x.txt": "x" }), { args: ["--dry-run"], dry: true, then: (r) => assert(JSON.parse(r.out).files.includes("node_modules/x.txt")) }],
+  ["files: an ordinary local development URL is fine", tree({ "a.js": `connect("postgres://postgres:postgres@localhost/app"); connect("redis://app:devpassword@localhost");\n` }), {}],
   ["files: staged content that differs from the disk", (dir) => { start(dir, { "a.js": assign }); git(dir, "commit", "-q", "--amend", "-m", "x"); git(dir, "rm", "-q", "--cached", "a.js"); git(dir, "commit", "-q", "--amend", "-m", "x"); git(dir, "reflog", "expire", "--expire=now", "--all"); git(dir, "add", "a.js"); git(dir, "update-index", "--skip-worktree", "a.js"); put(dir, { "a.js": "clean\n" }); }, { stops: SECRET, then: (r) => assert.equal(git(r.dir, "log", "--format=%s"), "x", "nothing may be committed") }],
   ["files: a commit hook cannot add a credential", (dir) => { start(dir); const hook = path.join(dir, ".git", "hooks", "pre-commit"); fs.mkdirSync(path.dirname(hook), { recursive: true }); fs.writeFileSync(hook, `#!/bin/sh\necho '${assign.trim()}' > hooked.js\ngit add hooked.js\n`, { mode: 0o755 }); }, { stops: SECRET }],
   ["files: a credential in --desc", tree({}), { args: ["--desc", `${label}="${VALUE}"`], stops: SECRET }],
@@ -110,7 +114,8 @@ const cases = [
   // Options and destination
   ["options: --desc never swallows --dry-run", tree({}), { args: ["--desc", "--dry-run"], stops: /Missing value for --desc/, untouched: true }],
   ["options: '..' is not a repository name", tree({}), { args: ["--name", ".."], stops: /valid repo name/, untouched: true }],
-  ["a dry run changes nothing and lists the files", tree({ "b.txt": "b" }), { args: ["--dry-run"], dry: true, untouched: true, then: (r) => assert.deepEqual(JSON.parse(r.out).files.sort(), ["b.txt", "index.html"]) }],
+  ["options: a name GitHub would reject is refused", tree({}), { args: ["--name", "app.git"], stops: /valid repo name/, untouched: true }],
+  ["a dry run changes nothing and lists the files", tree({ "b.txt": "b" }), { args: ["--dry-run"], dry: true, untouched: true, then: (r) => assert.deepEqual(JSON.parse(r.out).files.sort(), [".gitignore", ".nojekyll", "LICENSE", "README.md", "b.txt", "index.html"]) }],
   ["a project inside another repository is refused before anything is written", (dir) => { git(path.dirname(dir), "init", "-q"); tree({})(dir); }, { stops: /inside an existing git repository/, untouched: true }],
   ["unknown visibility is refused", tree({}), { env: { STUB_VIEW: "not json" }, stops: /unknown visibility/, untouched: true }],
   ["a failed lookup is not taken for a missing repository", tree({}), { env: { STUB_VIEW_ERROR: "connection reset" }, stops: /Could not tell whether/, untouched: true }],
@@ -118,7 +123,7 @@ const cases = [
   ["Pages uses the branch that was pushed", (dir) => { start(dir); git(dir, "branch", "-m", "master"); }, { then: (r) => assert.equal(JSON.parse(r.calls.find((c) => c.gh?.includes("POST")).input).source.branch, "master") }],
   ["another licence is not overridden with MIT", tree({ "LICENSE.md": "Apache License 2.0\n" }), { then: (r) => assert(!fs.existsSync(path.join(r.dir, "LICENSE"))) }],
   ["a folder is not a licence", tree({ "license-data/notes.txt": "n" }), { then: (r) => assert(fs.existsSync(path.join(r.dir, "LICENSE"))) }],
-  ["a dry run says when its file list is cut short", tree(Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`f${i}.txt`, "x"]))), { args: ["--dry-run"], dry: true, then: (r) => { const plan = JSON.parse(r.out); assert.equal(plan.files_truncated, true); assert.equal(plan.files_scanned, 202); } }],
+  ["a dry run says when its file list is cut short", tree(Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`f${i}.txt`, "x"]))), { args: ["--dry-run"], dry: true, then: (r) => { const plan = JSON.parse(r.out); assert.equal(plan.files_truncated, true); assert.equal(plan.files_scanned, 202); assert.equal(plan.files.length, 200); } }],
   ["documentation examples of provider tokens are fine", tree({ "a.md": `${"gh" + "p_"}abcdefghijklmnopqrstuvwxyz0123456789 ${"AK" + "IA"}IOSFODNN7EXAMPLE ${"gh" + "p_"}${"x".repeat(36)}\n` }), {}],
   ["a licence declared in package.json is not contradicted", tree({ "package.json": '{"license":"Apache-2.0"}' }), { then: (r) => assert(!fs.existsSync(path.join(r.dir, "LICENSE"))) }],
   ["a symlinked .gitignore is not written through", linked((dir) => { tree({})(dir); put(path.dirname(dir), { outside: "keep\n" }); fs.symlinkSync(path.join(path.dirname(dir), "outside"), path.join(dir, ".gitignore")); }), { args: ["--allow-paths"], stops: /is a symlink/, then: (r) => assert.equal(fs.readFileSync(path.join(path.dirname(r.dir), "outside"), "utf8"), "keep\n") }],

@@ -24,7 +24,7 @@
 
 ## Changed
 
-- `--dry-run` lists the files that would be published.
+- `--dry-run` lists the files that would be published, including those myrepo would write.
 - The commit e-mail addresses that will become public are shown before publishing, unless they are no-reply addresses.
 - Commits no longer carry a fixed `Co-authored-by` line naming an AI model. Use `--co-author "Name <email>"` to add one.
 - The publish log records whether `--allow-paths` was used.
@@ -35,7 +35,7 @@
 - For a repository that already exists on GitHub, history that is already public is not scanned again. If you published with an earlier version, replace any credential that was ever committed.
 - After an update to an existing site, "live" means the page answers. It does not prove that the new version has finished deploying.
 
-Tested with 66 cases against throwaway repositories, in `scripts/publish.test.mjs`. Version 1.3.2 fails 50 of them.
+Tested with 72 cases against throwaway repositories, in `scripts/publish.test.mjs`. Version 1.3.2 fails 53 of them.
 
 # 1.3.2 (4 September 2026)
 

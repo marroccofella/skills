@@ -84,7 +84,7 @@ function parseArgs(argv) {
   }
   if (o.selfTest) return o;
   if (!o.name) throw new Error("--name <repo> is required (e.g. --name my-app)");
-  if (!/^(?![-.]+$)[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(o.name)) throw new Error(`--name must be a valid repo name, got "${o.name}"`);
+  if (!/^(?![-.]+$)(?!.*\.git$)[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/i.test(o.name)) throw new Error(`--name must be a valid repo name, got "${o.name}"`);
   if (o.private) o.pages = false; // Pages on a private repo needs a paid plan; keep it simple and safe.
   return o;
 }
@@ -344,7 +344,7 @@ async function main() {
 
   if (!hasPageIndex && o.pages) log("⚠", `no index.html in ${configuredPagesPath} — a themed landing page will be scaffolded so Pages has something to serve`);
 
-  const plan = [];
+  const plan = [], generated = [];
   // Never write through a symlink — a crafted project could point a scaffold
   // target, or the folder holding it, outside the repo. Refuse rather than follow it.
   const refuseLinks = (f) => {
@@ -360,6 +360,7 @@ async function main() {
     const present = fs.existsSync(fp);
     const keep = present && !o.forceDocs && f !== ".nojekyll";
     plan.push(keep ? `keep existing ${f}` : `${present ? "overwrite" : "write"} ${f}`);
+    if (!keep) generated.push(path.normalize(f).split(path.sep).join("/"));
     if (!keep && !o.dryRun) { fs.mkdirSync(path.dirname(fp), { recursive: true }); fs.writeFileSync(fp, content); }
   };
   // .gitignore is never clobbered: an existing one is preserved and only the
@@ -373,6 +374,7 @@ async function main() {
     const have = new Set((existing ?? "").split(/\r?\n/).map((l) => l.trim()));
     const add = gitignore.split("\n").map((l) => l.trim()).filter((l) => l && !have.has(l));
     if (add.includes(".env.*")) add.push(...templates);
+    if (add.length) generated.push(".gitignore");
     if (existing === null) { plan.push("write .gitignore"); if (!o.dryRun) fs.writeFileSync(fp, add.join("\n") + "\n"); return; }
     if (!add.length) { plan.push("keep existing .gitignore (already covers safety entries)"); return; }
     plan.push(`append ${add.length} safety entr${add.length === 1 ? "y" : "ies"} to existing .gitignore`);
@@ -392,7 +394,8 @@ async function main() {
   for (const p of plan) log("·", p);
 
   if (o.dryRun) {
-    process.stdout.write(`${JSON.stringify({ dry_run: true, repo: `${login}/${o.name}`, exists, visibility: o.private ? "private" : "public", pages_url: o.pages ? `https://${login}.github.io/${o.name}/` : null, planned: plan, files_scanned: listed.files.length, files: listed.files.slice(0, 200), files_truncated: listed.files.length > 200, local_paths_waived: found.paths.size }, null, 2)}\n`);
+    const files = [...new Set([...listed.files, ...generated])].sort();
+    process.stdout.write(`${JSON.stringify({ dry_run: true, repo: `${login}/${o.name}`, exists, visibility: o.private ? "private" : "public", pages_url: o.pages ? `https://${login}.github.io/${o.name}/` : null, planned: plan, files_scanned: listed.files.length, files_to_publish: files.length, files: files.slice(0, 200), files_truncated: files.length > 200, local_paths_waived: found.paths.size }, null, 2)}\n`);
     log("◆", "dry run — nothing was created or pushed");
     return;
   }
